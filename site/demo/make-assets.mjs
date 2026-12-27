@@ -21,7 +21,7 @@ rmSync(here('assets/sticker.png'));
 
 for (const [lang, { pdf }] of Object.entries(chats)) {
   const rows = pdf.days.map(([day, plan]) => `<h2>${day}</h2><p>${plan}</p>`).join('');
-  await page.setContent(`<style>body{font:15px/1.6 Georgia,serif;margin:60px;color:#222}h1{font-size:30px;border-bottom:3px solid #f9c307;padding-bottom:12px}h2{font-size:17px;margin:26px 0 2px}p{margin:0}</style><h1>${pdf.title}</h1>${rows}`);
+  await page.setContent(`<style>body{font:15px/1.6 Georgia,serif;margin:60px;color:#222}h1{font-size:30px;border-bottom:3px solid #3ecb86;padding-bottom:12px}h2{font-size:17px;margin:26px 0 2px}p{margin:0}</style><h1>${pdf.title}</h1>${rows}`);
   await page.pdf({ path: here(`assets/itinerary.${lang}.pdf`), format: 'A5' });
 }
 await browser.close();

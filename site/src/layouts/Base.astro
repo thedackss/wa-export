@@ -20,8 +20,8 @@ const url = (path: string) => new URL(path, Astro.site).href;
     <link rel="alternate" hreflang="es" href={url('/es/')} />
     <link rel="alternate" hreflang="x-default" href={url('/')} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <meta name="theme-color" content="#f4f6f5" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0f1715" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#121418" media="(prefers-color-scheme: dark)" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="wa-export" />
     <meta property="og:title" content={t.title} />
@@ -39,25 +39,32 @@ const url = (path: string) => new URL(path, Astro.site).href;
 <style is:global>
   :root {
     color-scheme: light dark;
-    --bg: #f4f6f5; --panel: #ffffff; --ink: #14201c; --soft: #52605b; --line: #d5dcd9;
-    --yellow: #f9c307; --on-yellow: #14201c; --mark: #f9c307;
-    --deep: #14201c; --deep-ink: #eef3f1; --deep-soft: #a9b8b2;
+    --bg: #f5f6f8; --panel: #ffffff; --ink: #1f2329; --soft: #59606b; --line: #d6d9df;
+    --accent: #3ecb86; --accent-over: #5cdb9c; --on-accent: #14211b; --mark: #93e3b9; --doodle: rgb(31 35 41 / .055);
+    --deep: #1b1e24; --deep-ink: #f2f3f5; --deep-soft: #b3b8c1;
     --sans: 'Schibsted Grotesk Variable', system-ui, sans-serif;
     --mono: 'JetBrains Mono Variable', ui-monospace, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0f1715; --panel: #16211d; --ink: #eaf0ed; --soft: #a3b1ab; --line: #2a3833;
-      --mark: #8a6c00; --deep: #1a2723; --deep-ink: #eef3f1; --deep-soft: #a9b8b2;
+      --bg: #121418; --panel: #1a1d23; --ink: #eceef1; --soft: #a4aab5; --line: #2e323a;
+      --mark: #1c6b45; --doodle: rgb(255 255 255 / .05); --deep: #1d2027; --deep-ink: #f2f3f5; --deep-soft: #b3b8c1;
     }
   }
   *, *::before { box-sizing: border-box; }
   html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 400 1.0625rem/1.6 var(--sans); }
+  /* The background of the exported chats, fading out below the first screen */
+  body { position: relative; }
+  body::before {
+    content: ""; position: absolute; inset: 0 0 auto; height: 1100px; z-index: -1; pointer-events: none; background: var(--doodle);
+    -webkit-mask: url(/doodles.svg) 50% 0 / 432px, linear-gradient(#000 55%, transparent); -webkit-mask-composite: source-in;
+    mask: url(/doodles.svg) 50% 0 / 432px, linear-gradient(#000 55%, transparent); mask-composite: intersect;
+  }
   h1, h2, h3, p, ol, dl, dd, figure { margin: 0; padding: 0; }
   h1, h2, h3 { text-wrap: balance; }
   p, dd { text-wrap: pretty; }
   a { color: inherit; text-underline-offset: .2em; }
-  :focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; border-radius: 3px; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 </style>

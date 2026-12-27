@@ -9,7 +9,7 @@ for (const [lang, path] of [['en', '/'], ['es', '/es/']]) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, colorScheme: 'light' });
   await page.goto(process.argv[2] + path);
   await page.addStyleTag({ content: `
-    nav, .intro, .actions, .terms, .demo figcaption, .demo p, main > section:not(.hero), footer { display: none !important; }
+    nav, .top .zar, .intro, .actions, .terms, .demo figcaption, .demo p, main > section:not(.hero), footer { display: none !important; }
     .top { position: absolute; left: 72px; top: 52px; width: auto; padding: 0; font-size: 24px; } .brand img { width: 44px; height: 44px; }
     .wrap.hero { width: 1056px; height: 630px; padding: 0; grid-template-columns: 1fr 380px; gap: 56px; align-items: center; }
     h1 { font-size: 66px; } .pitch { padding-top: 50px; }
