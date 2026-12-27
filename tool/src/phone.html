@@ -25,6 +25,10 @@
   .full svg { width: 104px; height: 104px; margin: 0 auto; color: #21c063; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .full.warn svg { color: #e9b949; }
   .full .next { background: #103529; color: #d9fdd3; border-radius: 16px; padding: 16px; margin: 20px 0; font-size: 18px; font-weight: 500; }
+  /* Only transform and opacity: phones keep these moving while the page is busy */
+  .waiting { position: relative; height: 14px; margin: 18px 0 6px; border-radius: 7px; background: #1f272a; overflow: hidden; }
+  .waiting::before { content: ""; position: absolute; inset: 0; width: 35%; border-radius: 7px; background: #21c063; will-change: transform; animation: slide 1.5s ease-in-out infinite alternate; }
+  @keyframes slide { from { transform: translateX(0); } to { transform: translateX(186%); } }
   progress { width: 100%; height: 14px; margin: 18px 0 6px; accent-color: #21c063; }
   .button { width: 100%; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
   [hidden] { display: none !important; }
@@ -49,8 +53,11 @@
 
 <section id="busy" class="full" hidden role="status">
   <h1 id="busyTitle">Checking</h1>
-  <progress id="bar" max="1" value="0"></progress>
+  <div class="waiting" id="waiting"></div>
+  <progress id="bar" max="1" value="0" hidden></progress>
   <p id="busyText">Keep this page open</p>
+  <button class="button second" id="stopWaiting" type="button" hidden>Choose again</button>
+  <button class="button second" id="enough" type="button" hidden>Finish with what was found</button>
 </section>
 
 <section id="end" class="full" hidden role="status">
@@ -86,9 +93,13 @@ const unreachable = () => finish(false, 'No connection', 'This page is closed on
 
 // The folders of WhatsApp Business have its name: "WhatsApp Business Images"
 function whichApp(files) {
-  const paths = files.map((f) => f.webkitRelativePath || '');
-  if (paths.some((p) => /WhatsApp Business /.test(p))) return true;
-  return paths.some((p) => /WhatsApp (Images|Video|Voice Notes|Stickers|Documents|Audio)/.test(p)) ? false : null;
+  let normal = false;
+  for (let i = 0; i < files.length; i += Math.ceil(files.length / 400)) {
+    const path = files[i].webkitRelativePath || '';
+    if (/WhatsApp Business /.test(path)) return true;
+    normal ||= /WhatsApp (Images|Video|Voice Notes|Stickers|Documents|Audio)/.test(path);
+  }
+  return normal ? false : null;
 }
 
 async function needed() {
@@ -112,54 +123,186 @@ function send(file, onProgress) {
   });
 }
 
+// Keeps the screen on while it works. The browser's own way only exists on secure pages, but
+// phones do not turn off the screen while a video plays, even one of a still dot.
+let awake = null;
+function keepAwake(on) {
+  try {
+    if (!on) { awake?.pause(); return; }
+    if (!awake) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 2;
+      const draw = canvas.getContext('2d');
+      setInterval(() => { draw.fillStyle = draw.fillStyle === '#0b1014' ? '#0b1015' : '#0b1014'; draw.fillRect(0, 0, 2, 2); }, 500);
+      awake = document.createElement('video');
+      Object.assign(awake, { muted: true, playsInline: true, srcObject: canvas.captureStream(4) });
+      awake.style.cssText = 'position:fixed;right:0;bottom:0;width:2px;height:2px;pointer-events:none';
+      document.body.append(awake);
+    }
+    awake.play().catch(() => {});
+  } catch { /* only a comfort: everything works without it */ }
+}
+
+// A bar that moves while there is nothing to count, or one with the progress
+function setBar(part) {
+  $('waiting').hidden = part !== null;
+  $('bar').hidden = part === null;
+  if (part !== null) $('bar').value = part;
+}
+
+const pause = () => new Promise((resolve) => setTimeout(resolve));
+
+// Splits the files by how likely they are, using only their names, which is instant: the
+// right kind from the right days, the right kind, and everything else.
+async function byLikelihood(files, state) {
+  const folders = Object.keys(state.kinds).filter((kind) => KINDS[kind]).map((kind) => KINDS[kind][2]);
+  const days = new Set();
+  for (const day of state.days) {
+    const date = Date.UTC(day.slice(0, 4), day.slice(4, 6) - 1, day.slice(6, 8));
+    // The phone may have got it a day apart
+    for (const d of [-1, 0, 1]) days.add(new Date(date + d * 864e5).toISOString().slice(0, 10).replaceAll('-', ''));
+  }
+  const groups = [[], [], []];
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i], path = file.webkitRelativePath || '';
+    const rightKind = !path || folders.some((folder) => folder.test(path));
+    const day = /(20\d{6})/.exec(file.name);
+    groups[!rightKind ? 2 : day && days.has(day[1]) ? 0 : 1].push(file);
+    if (i % 1000 === 999) await pause();
+  }
+  return groups;
+}
+
+let stop = false;
+
 async function check(files) {
   if (sending) return;
   sending = true;
-  $('busyTitle').textContent = 'Checking ' + count(files.length, 'file', 'files');
-  $('busyText').textContent = 'Keep this page open';
-  $('bar').value = 0;
+  stop = false;
+  const total = files.length;
+  $('busyTitle').textContent = 'Preparing ' + count(total, 'file', 'files');
+  $('busyText').textContent = 'It takes a few seconds. Keep this page open and the screen on';
+  setBar(null);
+  $('stopWaiting').hidden = $('enough').hidden = true;
   show('busy');
+  // Two frames: enough for this to be on screen before the heavy part
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   try {
     let state = await needed();
-    const possible = files.filter((f) => state.sizes.includes(f.size));
-    const bytes = possible.reduce((sum, f) => sum + f.size, 0) || 1;
-    let done = 0, found = 0;
-    for (const [i, file] of possible.entries()) {
-      $('busyTitle').textContent = 'Sending ' + (i + 1) + ' of ' + possible.length;
-      report({ stage: 'sending', done: i + 1, total: possible.length });
-      const progress = (loaded) => {
-        const part = Math.min(1, (done + loaded) / bytes);
-        $('bar').value = part;
-        $('busyText').textContent = Math.round(part * 100) + '%. Keep this page open';
-      };
-      progress(0);
-      // Another file may have been the missing one of that size
-      if (state.sizes.includes(file.size) && await send(file, progress)) {
-        found++;
-        state = await needed();
+    let looked = 0, found = 0, shown = 0;
+    const often = () => Date.now() - shown > 250 && (shown = Date.now());
+
+    // Asking for the size of a file is what is slow on phones
+    const matching = async (group) => {
+      const wanted = new Set(state.sizes), matches = [];
+      for (const file of group) {
+        if (stop) break;
+        if (wanted.has(file.size)) matches.push(file);
+        looked++;
+        if (often()) {
+          $('busyTitle').textContent = 'Checking your files';
+          $('busyText').textContent = looked.toLocaleString() + ' of ' + total.toLocaleString() +
+            (found ? ', ' + found.toLocaleString() + ' recovered' : '') + '. Keep this page open';
+          setBar(looked / total);
+          report({ stage: 'checking', done: looked, total });
+          await pause();
+        }
       }
-      done += file.size;
+      return matches;
+    };
+
+    const sendAll = async (matches) => {
+      const bytes = matches.reduce((sum, f) => sum + f.size, 0) || 1;
+      const loaded = new Array(matches.length).fill(0);
+      let next = 0, finished = 0;
+      const progress = () => {
+        const part = Math.min(1, loaded.reduce((a, b) => a + b, 0) / bytes), now = Math.min(finished + 1, matches.length);
+        $('busyTitle').textContent = 'Sending ' + now.toLocaleString() + ' of ' + matches.length.toLocaleString();
+        $('busyText').textContent = Math.round(part * 100) + '%. Keep this page open';
+        setBar(part);
+        if (often()) report({ stage: 'sending', done: now, total: matches.length });
+      };
+      const sender = async () => {
+        while (next < matches.length) {
+          const i = next++, file = matches[i];
+          // Another file may have been the missing one of that size
+          if (state.sizes.includes(file.size) && await send(file, (n) => { loaded[i] = Math.min(n, file.size); progress(); })) {
+            found++;
+            state = await needed();
+          }
+          loaded[i] = file.size;
+          finished++;
+          progress();
+        }
+      };
+      if (matches.length) progress();
+      await Promise.all([sender(), sender(), sender()]);
+    };
+
+    for (const group of await byLikelihood(files, state)) {
+      if (stop || state.missing === 0) break;
+      await sendAll(await matching(group));
+      state = await needed();
+      // What follows is unlikely: let the person decide whether it is worth the wait
+      $('enough').hidden = false;
     }
-    state = await needed();
-    await report({ stage: 'finished', checked: files.length, business: whichApp(files) });
+
+    await report({ stage: 'finished', checked: looked, business: whichApp(files) });
     if (found > 0) {
       const left = state.missing > 0 ? ' ' + count(state.missing, 'file is', 'files are') + ' still missing.' : ' Nothing is missing now.';
       finish(true, 'Done', count(found, 'file', 'files') + ' recovered.' + left, true, state.missing > 0);
     } else {
-      finish(false, 'Nothing found', 'None of the ' + count(files.length, 'file', 'files') + ' there is a missing one. Your phone may no longer have them.', true, true);
+      finish(false, 'Nothing found', 'None of the ' + count(looked, 'file', 'files') + ' checked is a missing one. Your phone may no longer have them.', true, true);
     }
     navigator.vibrate?.(found > 0 ? 200 : 60);
   } catch {
     unreachable();
   } finally {
     sending = false;
+    keepAwake(false);
     $('folder').value = $('files').value = '';
   }
 }
+$('enough').addEventListener('click', () => { stop = true; $('enough').hidden = true; });
+
+// After choosing, the browser makes its own list before telling the page anything, which
+// takes a while with thousands of files
+let choosing = false;
+function backFromPicker() {
+  if (!choosing || sending || document.hidden) return;
+  $('busyTitle').textContent = 'Reading the folder';
+  $('busyText').textContent = 'With thousands of files it can take a minute or two, also after you accept. It has not stopped';
+  setBar(null);
+  $('stopWaiting').hidden = false;
+  show('busy');
+}
+addEventListener('focus', () => setTimeout(backFromPicker, 400));
+document.addEventListener('visibilitychange', () => setTimeout(backFromPicker, 400));
+$('stopWaiting').addEventListener('click', () => { choosing = false; show('choose'); });
 for (const id of ['folder', 'files']) {
-  $(id).addEventListener('change', (e) => { if (e.target.files.length) check([...e.target.files]); });
+  $(id).addEventListener('click', () => { choosing = true; keepAwake(true); });
+  $(id).addEventListener('cancel', () => { choosing = false; show('choose'); });
+  $(id).addEventListener('change', (e) => { choosing = false; if (e.target.files.length) check(e.target.files); else show('choose'); });
 }
 $('again').addEventListener('click', () => { refresh(); show('choose'); });
+// Name of each kind, one and many, and of its folders inside Media
+const KINDS = {
+  image: ['photo', 'photos', /WhatsApp (Business )?Images/], video: ['video', 'videos', /WhatsApp (Business )?(Video|Animated Gifs)/],
+  voice: ['voice note', 'voice notes', /WhatsApp (Business )?Voice Notes/], audio: ['audio file', 'audio files', /WhatsApp (Business )?Audio/],
+  document: ['document', 'documents', /WhatsApp (Business )?Documents/], sticker: ['sticker', 'stickers', /WhatsApp (Business )?.*Stickers/],
+};
+const listed = (items) => items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
+
+function describe(state) {
+  const kinds = Object.entries(state.kinds || {}).filter(([kind]) => KINDS[kind]).sort((a, b) => b[1] - a[1]);
+  const total = kinds.reduce((sum, [, n]) => sum + n, 0);
+  if (total === state.missing && total > 0) {
+    $('intro').textContent = listed(kinds.map(([kind, n]) => count(n, KINDS[kind][0], KINDS[kind][1]))) + (total === 1 ? ' is' : ' are') + ' missing in your export.';
+  } else {
+    $('intro').textContent = count(state.missing, 'file is', 'files are') + ' missing in your export.';
+  }
+}
+
 function refresh() {
   needed().then((state) => {
     if (typeof state.business === 'boolean') {
@@ -167,7 +310,7 @@ function refresh() {
       $('normal').hidden = state.business;
       $('business').hidden = !state.business;
     }
-    $('intro').textContent = count(state.missing, 'file is', 'files are') + ' missing in your export. Your phone may still have ' + (state.missing === 1 ? 'it.' : 'some of them.');
+    describe(state);
   }, unreachable);
 }
 refresh();

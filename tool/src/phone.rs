@@ -1,7 +1,7 @@
 //! A page the phone opens to send missing files. It runs only while the app shows its QR code.
 
 use std::io::Write;
-use std::net::{IpAddr, SocketAddr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -47,6 +47,7 @@ impl PhoneApp {
 pub enum PhoneEvent {
     Ready { url: String },
     Opened,
+    Checking { done: usize, total: usize },
     Sending { done: usize, total: usize },
     /// Files recovered so far.
     Recovered(usize),
@@ -80,27 +81,87 @@ impl<F> Drop for CloseOnDrop<F> {
 
 type SharedState<F> = State<Arc<Shared<F>>>;
 
-/// The address of this computer in the local network.
-fn local_address() -> Result<IpAddr> {
+/// Addresses of this computer, the most likely to be reachable from the phone first.
+pub fn addresses() -> Vec<Ipv4Addr> {
+    let found = if_addrs::get_if_addrs().unwrap_or_default();
+    let found = found.iter().filter_map(|interface| match &interface.addr {
+        if_addrs::IfAddr::V4(v4) => Some((interface.name.as_str(), v4.ip, v4.prefixlen)),
+        if_addrs::IfAddr::V6(_) => None,
+    });
+    sort_addresses(found.collect(), way_out())
+}
+
+/// The address used to go out to the internet, which with a VPN is the one of the VPN.
+fn way_out() -> Option<Ipv4Addr> {
+    // Connecting a UDP socket sends nothing: it only picks the interface
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(ip) => Some(ip),
+        IpAddr::V6(_) => None,
+    }
+}
+
+fn sort_addresses(found: Vec<(&str, Ipv4Addr, u8)>, way_out: Option<Ipv4Addr>) -> Vec<Ipv4Addr> {
+    // Networks that only exist inside this computer, or that go somewhere else
+    const VIRTUAL: [&str; 12] = [
+        "docker", "br-", "veth", "virbr", "vbox", "virtualbox", "vmware", "vmnet", "vethernet",
+        "wsl", "hyper-v", "loopback",
+    ];
+    const VPN: [&str; 7] = ["tun", "tap", "wg", "vpn", "proton", "tailscale", "wireguard"];
+    let mut ranked: Vec<_> = found
+        .into_iter()
+        .filter(|(_, ip, _)| !ip.is_loopback() && !ip.is_link_local())
+        .map(|(name, ip, prefix)| {
+            let name = name.to_lowercase();
+            let is = |list: &[&str]| list.iter().any(|word| name.contains(word));
+            let [a, b, ..] = ip.octets();
+            let shared = a == 100 && (64..128).contains(&b);
+            // A home network has room for other devices; a tunnel is often a single address
+            let group = if is(&VPN) || shared || prefix >= 31 {
+                2
+            } else if is(&VIRTUAL) {
+                3
+            } else {
+                match a {
+                    192 => 0,
+                    _ => 1,
+                }
+            };
+            (group, Some(ip) != way_out, ip)
+        })
+        .collect();
+    ranked.sort();
+    ranked.dedup();
+    ranked.into_iter().map(|(_, _, ip)| ip).collect()
+}
+
+/// The one to show, going round when there are several. The user can force one.
+fn local_address(choice: usize) -> Result<IpAddr> {
     if let Ok(address) = std::env::var("WA_EXPORT_ADDRESS")
         && !address.trim().is_empty()
     {
         return address.trim().parse().context("WA_EXPORT_ADDRESS is not an IP address");
     }
-    // Connecting a UDP socket sends nothing: it only picks the interface with the way out
-    let socket = UdpSocket::bind("0.0.0.0:0")?;
-    socket.connect("192.0.2.1:9").context("this computer is not connected to a network")?;
-    Ok(socket.local_addr()?.ip())
+    let addresses = addresses();
+    anyhow::ensure!(!addresses.is_empty(), "this computer is not connected to a network");
+    Ok(addresses[choice % addresses.len()].into())
 }
 
 /// Serves until the task is dropped.
-pub async fn serve<F>(missing: MissingFiles, temp_dir: PathBuf, app: PhoneApp, send: F)
+pub async fn serve<F>(
+    missing: MissingFiles,
+    temp_dir: PathBuf,
+    app: PhoneApp,
+    address: usize,
+    send: F,
+)
 where
     F: Fn(PhoneEvent) + Clone + Send + Sync + 'static,
 {
     let failed = send.clone();
     let result = async {
-        let listener = TcpListener::bind(SocketAddr::new(local_address()?, 0)).await?;
+        let listener = TcpListener::bind(SocketAddr::new(local_address(address)?, 0)).await?;
         serve_on(listener, missing, temp_dir, app, send).await
     };
     if let Err(e) = result.await {
@@ -172,6 +233,8 @@ async fn sizes<F>(State(shared): SharedState<F>) -> Response {
     let body = serde_json::json!({
         "sizes": sizes,
         "missing": missing.len(),
+        "kinds": missing.kinds(),
+        "days": missing.days(),
         "business": shared.app.business,
     });
     json(body)
@@ -180,6 +243,7 @@ async fn sizes<F>(State(shared): SharedState<F>) -> Response {
 #[derive(serde::Deserialize)]
 #[serde(tag = "stage", rename_all = "lowercase")]
 enum PhoneStatus {
+    Checking { done: usize, total: usize },
     Sending { done: usize, total: usize },
     Finished { checked: usize, business: Option<bool> },
 }
@@ -191,6 +255,7 @@ async fn status<F: Fn(PhoneEvent)>(State(shared): SharedState<F>, body: Body) ->
         return StatusCode::GONE;
     }
     (shared.send)(match status {
+        PhoneStatus::Checking { done, total } => PhoneEvent::Checking { done, total },
         PhoneStatus::Sending { done, total } => PhoneEvent::Sending { done, total },
         PhoneStatus::Finished { checked, business } => PhoneEvent::Finished { checked, business },
     });
@@ -247,7 +312,31 @@ async fn store_upload<F: Fn(PhoneEvent)>(shared: &Shared<F>, size: u64, body: Bo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::MessageKind;
     use tokio::sync::mpsc::unbounded_channel;
+
+    #[test]
+    fn prefers_the_home_network_over_vpns_and_virtual_ones() {
+        let ip = |text: &str| text.parse::<Ipv4Addr>().unwrap();
+        // Windows with Proton VPN on, which is the way out
+        let found = vec![
+            ("ProtonVPN", ip("10.2.0.2"), 32),
+            ("vEthernet (WSL)", ip("172.29.160.1"), 20),
+            ("Tailscale", ip("100.101.102.103"), 32),
+            ("Ethernet", ip("192.168.1.35"), 24),
+            ("Loopback", ip("127.0.0.1"), 8),
+        ];
+        let sorted = sort_addresses(found, Some(ip("10.2.0.2")));
+        assert_eq!(sorted[0], ip("192.168.1.35"));
+        assert_eq!(sorted.len(), 4, "the others can still be chosen");
+
+        // Names that do not tell: the size of the network does
+        let found = vec![("{A1}", ip("10.2.0.2"), 32), ("{B2}", ip("10.0.0.7"), 24)];
+        assert_eq!(sort_addresses(found, Some(ip("10.2.0.2")))[0], ip("10.0.0.7"));
+        // Two home networks: the one with internet
+        let found = vec![("eth0", ip("192.168.1.5"), 24), ("wlan0", ip("192.168.7.9"), 24)];
+        assert_eq!(sort_addresses(found, Some(ip("192.168.7.9")))[0], ip("192.168.7.9"));
+    }
 
     #[test]
     fn knows_the_app_only_from_known_platforms() {
@@ -264,7 +353,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let destination = tmp.path().join("chat/media/voice.ogg");
         let mut missing = MissingFiles::default();
-        missing.add(Sha256::digest(b"the voice").into(), 9, destination.clone());
+        missing.add(Sha256::digest(b"the voice").into(), 9, MessageKind::Voice, 1796688000, destination.clone());
 
         let (tx, mut rx) = unbounded_channel();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -286,7 +375,7 @@ mod tests {
         assert_eq!(status(url.clone()).await, 200);
         assert!(matches!(rx.recv().await, Some(PhoneEvent::Opened)));
         let sizes = http.get(format!("{url}/sizes")).send().await.unwrap().text().await.unwrap();
-        assert!(sizes.contains("[9]") && sizes.contains(r#""business":true"#), "{sizes}");
+        assert!(sizes.contains("[9]") && sizes.contains(r#""business":true"#) && sizes.contains(r#""voice":1"#), "{sizes}");
 
         let upload = |bytes: &'static [u8]| {
             let request = http.post(format!("{url}/file")).body(bytes);

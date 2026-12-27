@@ -1,11 +1,12 @@
 //! Finds copies of media that WhatsApp's servers no longer have, by content and not by name.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use chrono::{DateTime, Local, Utc};
 use sha2::{Digest, Sha256};
 use waproto::protobuf::Message as _;
 use waproto::whatsapp as wa;
@@ -14,7 +15,7 @@ use crate::exporters::build_export_folder_name;
 use crate::media::build_media_filename;
 use crate::parser::extract_media_ref;
 use crate::store::WaStore;
-use crate::types::ChatSummary;
+use crate::types::{ChatSummary, MessageKind};
 
 pub type FileHash = [u8; 32];
 
@@ -26,6 +27,8 @@ pub struct MissingFiles {
 
 struct Wanted {
     size: u64,
+    kind: MessageKind,
+    timestamp: i64,
     destinations: Vec<PathBuf>,
 }
 
@@ -44,17 +47,24 @@ impl MissingFiles {
                     && let Some(hash) = media.file_sha256.and_then(|h| FileHash::try_from(h).ok())
                     && media.file_length > 0
                 {
-                    missing.add(hash, media.file_length, path);
+                    missing.add(hash, media.file_length, msg.kind, msg.timestamp, path);
                 }
             }
         }
         Ok(missing)
     }
 
-    pub fn add(&mut self, hash: FileHash, size: u64, destination: PathBuf) {
+    pub fn add(
+        &mut self,
+        hash: FileHash,
+        size: u64,
+        kind: MessageKind,
+        timestamp: i64,
+        destination: PathBuf,
+    ) {
         self.files
             .entry(hash)
-            .or_insert_with(|| Wanted { size, destinations: Vec::new() })
+            .or_insert_with(|| Wanted { size, kind, timestamp, destinations: Vec::new() })
             .destinations
             .push(destination);
     }
@@ -65,6 +75,24 @@ impl MissingFiles {
 
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
+    }
+
+    /// How many of each kind are missing.
+    pub fn kinds(&self) -> HashMap<&'static str, usize> {
+        let mut kinds = HashMap::new();
+        for wanted in self.files.values() {
+            *kinds.entry(wanted.kind.as_str()).or_default() += 1;
+        }
+        kinds
+    }
+
+    /// Days of the messages, as WhatsApp writes them in file names: 20261207.
+    pub fn days(&self) -> BTreeSet<String> {
+        self.files
+            .values()
+            .filter_map(|wanted| DateTime::<Utc>::from_timestamp(wanted.timestamp, 0))
+            .map(|date| date.with_timezone(&Local).format("%Y%m%d").to_string())
+            .collect()
     }
 
     pub fn sizes(&self) -> HashSet<u64> {
@@ -149,10 +177,12 @@ mod tests {
 
         let mut missing = MissingFiles::default();
         let hash = |bytes: &[u8]| FileHash::from(Sha256::digest(bytes));
-        missing.add(hash(b"the voice"), 9, export.join("a.ogg"));
-        missing.add(hash(b"the voice"), 9, export.join("b.ogg"));
-        missing.add(hash(b"elsewhere"), 9, export.join("c.ogg"));
+        missing.add(hash(b"the voice"), 9, MessageKind::Voice, 1796688000, export.join("a.ogg"));
+        missing.add(hash(b"the voice"), 9, MessageKind::Voice, 1796688000, export.join("b.ogg"));
+        missing.add(hash(b"elsewhere"), 9, MessageKind::Voice, 1796688000, export.join("c.ogg"));
         assert_eq!(missing.len(), 2);
+        assert_eq!(missing.kinds(), HashMap::from([("voice", 2)]));
+        assert_eq!(missing.days().len(), 1);
 
         assert_eq!(missing.find_in_folder(&phone).unwrap(), 1);
         assert_eq!(missing.len(), 1);

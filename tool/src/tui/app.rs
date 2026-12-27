@@ -8,7 +8,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::job::{JobEvent, Summary};
 use crate::config::{AppConfig, TranscribeMode};
-use crate::phone::{PhoneApp, PhoneEvent};
+use crate::phone::{PhoneApp, PhoneEvent, addresses};
 use crate::recover::typed_path;
 use crate::setup::Missing;
 use crate::store::fold_for_search;
@@ -63,9 +63,13 @@ pub enum DoneButton {
 
 #[derive(Default)]
 pub struct PhoneState {
+    /// Which address of this computer is shown, and how many there are.
+    pub address: usize,
+    pub addresses: usize,
     pub url: String,
     pub qr: Option<String>,
     pub opened: bool,
+    pub checking: Option<(usize, usize)>,
     pub sending: Option<(usize, usize)>,
     pub recovered: usize,
     pub total: usize,
@@ -407,13 +411,18 @@ impl App {
                 phone.url = url;
             }
             PhoneEvent::Opened => phone.opened = true,
+            PhoneEvent::Checking { done, total } => {
+                phone.checked = None;
+                phone.sending = None;
+                phone.checking = Some((done, total));
+            }
             PhoneEvent::Sending { done, total } => {
                 phone.checked = None;
                 phone.sending = Some((done, total));
             }
             PhoneEvent::Recovered(count) => phone.recovered = count,
             PhoneEvent::Finished { checked, .. } => {
-                phone.sending = None;
+                (phone.checking, phone.sending) = (None, None);
                 phone.checked = Some(checked);
             }
             PhoneEvent::Failed(error) => phone.error = Some(error),
@@ -421,7 +430,9 @@ impl App {
     }
 
     pub fn on_receiving(&mut self, total: usize) {
-        self.phone = PhoneState { total, ..PhoneState::default() };
+        let address = self.phone.address;
+        self.phone =
+            PhoneState { total, address, addresses: addresses().len(), ..PhoneState::default() };
         self.screen = Screen::Phone;
     }
 
@@ -475,6 +486,15 @@ impl App {
             }),
             Screen::Done => self.on_done_key(key.code),
             Screen::Phone => match key.code {
+                // Another network of this computer, while no phone is using this one
+                KeyCode::Right | KeyCode::Left
+                    if !self.phone.opened && self.phone.addresses > 1 =>
+                {
+                    let count = self.phone.addresses;
+                    let step = if key.code == KeyCode::Right { 1 } else { count - 1 };
+                    self.phone.address = (self.phone.address + step) % count;
+                    Some(Action::ReceiveFromPhone)
+                }
                 KeyCode::Enter | KeyCode::Esc if self.phone.recovered > 0 => {
                     self.export_again(self.phone.recovered, "your phone")
                 }
@@ -835,6 +855,11 @@ pub mod tests {
         assert_eq!(press(&mut app, KeyCode::Esc), Some(Action::Cancel));
         assert_eq!(app.screen, Screen::Done);
         app.on_receiving(2);
+        app.phone.addresses = 3;
+        assert_eq!(press(&mut app, KeyCode::Left), Some(Action::ReceiveFromPhone));
+        assert_eq!(app.phone.address, 2);
+        app.on_job(JobEvent::Phone(PhoneEvent::Opened));
+        assert_eq!(press(&mut app, KeyCode::Right), None, "a phone is using it");
         app.on_job(JobEvent::Phone(PhoneEvent::Recovered(1)));
         assert_eq!(press(&mut app, KeyCode::Enter), Some(Action::Start { install_tool: false }));
         assert_eq!(app.known_errors, errors);

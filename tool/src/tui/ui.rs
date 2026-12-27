@@ -117,6 +117,9 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
         }
         Screen::Done => vec![("Enter", "back to chats"), ("Ctrl+C", "quit")],
         Screen::Phone if app.phone.recovered > 0 => vec![("Enter", "finish the export")],
+        Screen::Phone if app.phone.addresses > 1 && !app.phone.opened => {
+            vec![("Left/Right", "other address"), ("Esc", "back")]
+        }
         Screen::Phone => vec![("Esc", "back")],
         Screen::Folder => vec![("Enter", "search"), ("Ctrl+U", "clear"), ("Esc", "back")],
     };
@@ -183,6 +186,16 @@ fn draw_phone(frame: &mut Frame, app: &App, area: Rect) {
         let lines = vec![
             Line::from("Scan this with your phone's camera (Android only)").bold(),
             Line::from("It has to be in the same network as this computer."),
+            if phone.addresses > 1 {
+                let which = format!("Address {} of {}", phone.address + 1, phone.addresses);
+                Line::from(vec![
+                    Span::raw(format!("{which}. If it does not open, press ")),
+                    Span::raw("Right").bold(),
+                    Span::raw(" to try another."),
+                ])
+            } else {
+                Line::default()
+            },
             Line::from(dim(phone.url.clone())),
             Line::default(),
         ];
@@ -204,6 +217,9 @@ fn draw_phone(frame: &mut Frame, app: &App, area: Rect) {
     } else if let Some((done, total)) = phone.sending {
         let sending = format!("{} Receiving {done} of {total}", spinner(app));
         ("Receiving files", vec![Line::from(sending), Line::from(recovered)], "Esc: stop")
+    } else if let Some((done, total)) = phone.checking {
+        let checking = format!("{} Your phone checked {done} of {total} files", spinner(app));
+        ("Looking for the missing files", vec![Line::from(checking), Line::from(recovered)], "Esc: stop")
     } else if phone.opened {
         let waiting = format!("{} Follow the steps on your phone", spinner(app));
         ("Your phone is connected", vec![Line::from(waiting)], "Esc: back")
@@ -676,6 +692,8 @@ mod tests {
         app.on_job(JobEvent::Phone(PhoneEvent::Opened));
         let shown = screen(&app, 80, 30);
         assert!(!shown.contains(&url) && shown.contains("Your phone is connected"));
+        app.on_job(JobEvent::Phone(PhoneEvent::Checking { done: 900, total: 13000 }));
+        assert!(screen(&app, 80, 30).contains("checked 900 of 13000 files"));
         app.on_job(JobEvent::Phone(PhoneEvent::Sending { done: 3, total: 10 }));
         app.on_job(JobEvent::Phone(PhoneEvent::Recovered(2)));
         assert!(screen(&app, 80, 30).contains("Receiving 3 of 10"));
