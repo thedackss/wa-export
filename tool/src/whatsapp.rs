@@ -239,7 +239,50 @@ pub fn render_terminal_qr(code: &str) -> Result<String> {
         .build())
 }
 
+/// Stops asking a phone that does not answer. Each question takes half a minute, which for
+/// hundreds of files is hours of waiting for nothing.
+#[derive(Default)]
+struct Patience {
+    unanswered: AtomicUsize,
+    last_try_ms: AtomicU64,
+}
+
+impl Patience {
+    /// In a row, and without any answer in between.
+    const LIMIT: usize = 6;
+    /// After that, one question from time to time, in case the phone woke up.
+    const RETRY_MS: u64 = 30_000;
+
+    fn is_over(&self) -> bool {
+        self.unanswered.load(Ordering::SeqCst) >= Self::LIMIT
+    }
+
+    fn may_ask(&self, now_ms: u64) -> bool {
+        let last = self.last_try_ms.load(Ordering::SeqCst);
+        if self.is_over() && now_ms < last + Self::RETRY_MS {
+            return false;
+        }
+        // When several arrive at once after the limit, only one of them asks
+        self.last_try_ms.compare_exchange(last, now_ms, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+            || !self.is_over()
+    }
+
+    fn heard(&self, answered: bool) {
+        if answered {
+            self.unanswered.store(0, Ordering::SeqCst);
+        } else {
+            self.unanswered.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn give_up(&self, now_ms: u64) {
+        self.last_try_ms.store(now_ms, Ordering::SeqCst);
+        self.unanswered.store(Self::LIMIT, Ordering::SeqCst);
+    }
+}
+
 pub struct WhatsAppSession {
+    patience: Patience,
     handle: BotHandle,
     client: Arc<Client>,
     store: WaStore,
@@ -444,6 +487,7 @@ impl WhatsAppSession {
         }
 
         Ok(Self {
+            patience: Patience::default(),
             handle,
             client,
             store,
@@ -521,6 +565,7 @@ impl WhatsAppSession {
                 .wait_for_on_demand(prev_answers, ON_DEMAND_TIMEOUT)
                 .await
             {
+                self.patience.give_up(now_millis());
                 return Ok(Backfill { added: total_added, end: BackfillEnd::NoAnswer });
             }
 
@@ -585,12 +630,16 @@ impl WhatsAppSession {
             sender.as_ref(),
             msg.from_me,
         )?;
+        if !self.patience.may_ask(now_millis()) {
+            return Err(anyhow!("the phone did not answer in time"));
+        }
         let answer = self
             .client
             .media_reupload()
             .request(&MediaReuploadRequest { target, media_key: &key })
-            .await
-            .map_err(|e| match e {
+            .await;
+        self.patience.heard(!matches!(answer, Err(MediaReuploadError::Timeout { .. })));
+        let answer = answer.map_err(|e| match e {
                 MediaReuploadError::Timeout { .. } => anyhow!("the phone did not answer in time"),
                 e => anyhow!("the phone did not send a new copy: {e}"),
             })?;
@@ -616,6 +665,15 @@ impl WhatsAppSession {
                 Some(check) => anyhow!("the new copy from the phone is not valid: {check}"),
                 None => anyhow!("the phone's new copy could not be downloaded: {e}"),
             })
+    }
+
+    pub fn phone_is_silent(&self) -> bool {
+        self.patience.is_over()
+    }
+
+    /// For a new export: the user may have opened WhatsApp in the meantime.
+    pub fn expect_answers(&self) {
+        self.patience.heard(true);
     }
 
     pub async fn shutdown(self) {
@@ -817,6 +875,26 @@ mod tests {
         assert_eq!(state.snapshot().messages, 0);
         let err = state.save_error.lock().unwrap().clone().unwrap();
         assert!(err.contains("messages"), "{err}");
+    }
+
+    #[test]
+    fn stops_asking_a_silent_phone_but_tries_now_and_then() {
+        let phone = Patience::default();
+        for i in 0..Patience::LIMIT as u64 {
+            assert!(phone.may_ask(1_000 + i), "at first everything is asked");
+        }
+        for _ in 0..Patience::LIMIT - 1 {
+            phone.heard(false);
+        }
+        assert!(!phone.is_over());
+        phone.heard(false);
+        assert!(phone.is_over() && !phone.may_ask(5_000));
+
+        let later = 5_000 + Patience::RETRY_MS;
+        assert!(phone.may_ask(later), "one question to see if it woke up");
+        assert!(!phone.may_ask(later), "and only one");
+        phone.heard(true);
+        assert!(!phone.is_over() && phone.may_ask(later) && phone.may_ask(later));
     }
 
     #[test]

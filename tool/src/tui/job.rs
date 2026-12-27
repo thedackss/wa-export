@@ -119,6 +119,9 @@ fn title(chat: &ChatSummary) -> String {
 }
 
 pub async fn run(mut request: JobRequest, send: impl Fn(JobEvent) + Clone + Send + Sync + 'static) {
+    if let Some(session) = &request.session {
+        session.expect_answers();
+    }
     let mut summary = match request.so_far.take() {
         Some(summary) => summary,
         None => fetch_older(&request, &send).await,
@@ -149,6 +152,15 @@ pub async fn run(mut request: JobRequest, send: impl Fn(JobEvent) + Clone + Send
             MissingFiles::of_chats(&request.store, &request.config.out_dir, &request.chats)
                 .map_or(0, |m| m.len());
     }
+    if request.session.as_ref().is_some_and(|s| s.phone_is_silent()) {
+        summary.info.push(
+            tr!(
+                "Your phone did not answer. Open WhatsApp on it and export again, or get the files from it.",
+                "Tu teléfono no respondió. Abre WhatsApp ahí y exporta otra vez, o trae los archivos desde él."
+            )
+            .to_string(),
+        );
+    }
     if summary.older > 0 {
         summary.info.insert(0, trf!("{} older messages added.", "{} mensajes viejos agregados.", summary.older));
     }
@@ -175,8 +187,7 @@ async fn fetch_older(request: &JobRequest, send: &(impl Fn(JobEvent) + Clone)) -
                 summary.older += backfill.added;
                 match backfill.end {
                     BackfillEnd::NoAnswer => {
-                        summary.notes.push(request.note(chat, backfill.end.explain().to_string()));
-                        // It would not answer for the next chats either
+                        // The end of the job says it. It would not answer for the next chats either
                         break;
                     }
                     BackfillEnd::NoOlderMessages if request.is_single() => {
@@ -221,7 +232,20 @@ async fn export(
             &request.config,
             request.session.as_ref(),
             &options,
-            move |done, total| on_media(JobEvent::Progress { label: tr!("Downloading files that are not here yet", "Descargando los archivos que faltan"), done, total }),
+            {
+                let session = request.session.clone();
+                move |done, total| {
+                    let label = if session.as_ref().is_some_and(|s| s.phone_is_silent()) {
+                        tr!(
+                            "Your phone is not answering: open WhatsApp on it",
+                            "Tu teléfono no responde: abre WhatsApp ahí"
+                        )
+                    } else {
+                        tr!("Downloading files that are not here yet", "Descargando los archivos que faltan")
+                    };
+                    on_media(JobEvent::Progress { label, done, total });
+                }
+            },
             {
                 let worker = Arc::clone(&request.config.transcribe.worker);
                 move |done, total, _| {
