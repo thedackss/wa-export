@@ -1,0 +1,244 @@
+//! Exports one or more chats in the background and reports how it goes.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use crate::config::{AppConfig, TranscribeMode};
+use crate::exporters::{ExportOptions, Failures, build_export_folder_name, run_chat_export};
+use crate::media::download_chat_media;
+use crate::phone::PhoneEvent;
+use crate::recover::MissingFiles;
+use crate::setup::{self, Missing};
+use crate::store::WaStore;
+use crate::transcribe::needs_transcription;
+use crate::types::ChatSummary;
+use crate::whatsapp::{BackfillEnd, WhatsAppSession};
+
+const BATCH_SIZE: i32 = 50;
+
+pub struct JobRequest {
+    pub chats: Vec<ChatSummary>,
+    pub backfill: usize,
+    pub include_media: bool,
+    pub config: AppConfig,
+    /// The user agreed to download what local transcription needs.
+    pub install_tool: bool,
+    /// Continues a job that stopped to ask about the download; older messages are fetched.
+    pub so_far: Option<Summary>,
+    pub known_errors: HashMap<String, String>,
+    pub session: Option<Arc<WhatsAppSession>>,
+    pub store: WaStore,
+}
+
+pub enum JobEvent {
+    /// Local transcription needs a download first. The job ended without exporting.
+    NeedsTool { missing: Missing, so_far: Summary },
+    ToolFailed(String),
+    Chat { index: usize, name: String },
+    /// A step without a known length.
+    Step(String),
+    Progress { label: &'static str, done: usize, total: usize },
+    Finished(Summary),
+    Phone(PhoneEvent),
+    /// Files found in the folder the user typed, or why it could not be searched.
+    FolderSearched(Result<usize, String>),
+}
+
+#[derive(Default)]
+pub struct Summary {
+    pub chats: usize,
+    pub messages: usize,
+    pub media: usize,
+    pub transcripts: usize,
+    pub older: usize,
+    /// What to open: the page of the chat, or the folder with all of them.
+    pub path: PathBuf,
+    /// Good to know, as opposed to `notes`, which are problems.
+    pub info: Vec<String>,
+    pub notes: Vec<String>,
+    /// Files that are not in the export, and the reason by message.
+    pub missing: usize,
+    pub media_errors: HashMap<String, String>,
+}
+
+impl JobRequest {
+    fn is_single(&self) -> bool {
+        self.chats.len() == 1
+    }
+
+    /// A note about one chat, which names it when there are several.
+    fn note(&self, chat: &ChatSummary, text: String) -> String {
+        if self.is_single() { text } else { format!("{}: {text}", title(chat)) }
+    }
+
+    /// Whether some audio of these chats has no transcript yet. Downloads the audio that
+    /// is not here: a file that can no longer be downloaded must not count.
+    async fn has_pending_audio(&self) -> bool {
+        for chat in &self.chats {
+            let Ok(messages) = self.store.get_messages(&chat.jid, None, None) else { continue };
+            let audio: Vec<_> =
+                messages.into_iter().filter(|m| m.has_media && m.kind.is_transcribable()).collect();
+            let folder = self.config.out_dir.join(build_export_folder_name(chat));
+            let files =
+                download_chat_media(
+                    &audio,
+                    &folder,
+                    self.session.as_ref(),
+                    &self.known_errors,
+                    4,
+                    |_, _| {},
+                )
+                .await;
+            for message in &audio {
+                let path = files.get(&message.msg_id).and_then(|f| f.absolute_path.as_ref());
+                if let Some(path) = path
+                    && needs_transcription(path, message.kind, &self.config.transcribe, &self.store)
+                        .await
+                        .unwrap_or(true)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
+fn title(chat: &ChatSummary) -> String {
+    if chat.name_label() == "(no name)" {
+        chat.phone_label().to_string()
+    } else {
+        chat.name_label()
+    }
+}
+
+pub async fn run(mut request: JobRequest, send: impl Fn(JobEvent) + Clone + Send + Sync + 'static) {
+    let mut summary = match request.so_far.take() {
+        Some(summary) => summary,
+        None => fetch_older(&request, &send).await,
+    };
+
+    let transcribe = &request.config.transcribe;
+    if request.include_media && transcribe.effective_engine() == TranscribeMode::Local {
+        if request.install_tool {
+            let step = |s: &str| send(JobEvent::Step(s.to_string()));
+            if let Err(e) = setup::install(transcribe, step).await {
+                return send(JobEvent::ToolFailed(format!("{e:#}")));
+            }
+        } else {
+            send(JobEvent::Step("Checking what has to be transcribed".to_string()));
+            if let Some(missing) = setup::missing(transcribe).await
+                && request.has_pending_audio().await
+            {
+                return send(JobEvent::NeedsTool { missing, so_far: summary });
+            }
+        }
+    }
+
+    export(&request, &send, &mut summary).await;
+    if request.include_media {
+        summary.missing =
+            MissingFiles::of_chats(&request.store, &request.config.out_dir, &request.chats)
+                .map_or(0, |m| m.len());
+    }
+    if summary.older > 0 {
+        summary.info.insert(0, format!("{} older messages added.", summary.older));
+    }
+    send(JobEvent::Finished(summary));
+}
+
+async fn fetch_older(request: &JobRequest, send: &(impl Fn(JobEvent) + Clone)) -> Summary {
+    let mut summary = Summary::default();
+    let Some(session) = request.session.as_ref().filter(|_| request.backfill > 0) else {
+        return summary;
+    };
+    for (index, chat) in request.chats.iter().enumerate() {
+        send(JobEvent::Chat { index, name: title(chat) });
+        send(JobEvent::Step("Asking your phone for older messages".to_string()));
+        let mut received = 0;
+        let result = session
+            .fetch_older_history(&chat.jid, request.backfill, BATCH_SIZE, |_, added, _| {
+                received += added;
+                send(JobEvent::Step(format!("Older messages received: {received}")));
+            })
+            .await;
+        match result {
+            Ok(backfill) => {
+                summary.older += backfill.added;
+                match backfill.end {
+                    BackfillEnd::NoAnswer => {
+                        summary.notes.push(request.note(chat, backfill.end.explain().to_string()));
+                        // It would not answer for the next chats either
+                        break;
+                    }
+                    BackfillEnd::NoOlderMessages if request.is_single() => {
+                        summary.info.push("Your phone has no older messages to send.".to_string());
+                    }
+                    BackfillEnd::LimitReached if request.is_single() => {
+                        summary.info.push("Your phone may have more older messages.".to_string());
+                    }
+                    _ => {}
+                }
+            }
+            Err(e) => summary.notes.push(request.note(chat, format!("{e:#}"))),
+        }
+    }
+    if let Some(e) = session.save_error() {
+        summary.notes.push(format!("Some messages could not be saved: {e}"));
+    }
+    summary
+}
+
+async fn export(
+    request: &JobRequest,
+    send: &(impl Fn(JobEvent) + Clone + Send + Sync + 'static),
+    summary: &mut Summary,
+) {
+    let absolute = |p: PathBuf| std::path::absolute(&p).unwrap_or(p);
+    summary.path = absolute(request.config.out_dir.clone());
+    for (index, chat) in request.chats.iter().enumerate() {
+        send(JobEvent::Chat { index, name: title(chat) });
+        send(JobEvent::Step("Preparing".to_string()));
+        let options = ExportOptions {
+            include_media: request.include_media,
+            include_html: true,
+            include_markdown: true,
+            known_errors: request.known_errors.clone(),
+            ..ExportOptions::default()
+        };
+        let (on_media, on_transcript) = (send.clone(), send.clone());
+        let result = run_chat_export(
+            chat,
+            &request.store,
+            &request.config,
+            request.session.as_ref(),
+            &options,
+            move |done, total| on_media(JobEvent::Progress { label: "Downloading files", done, total }),
+            move |done, total, _| on_transcript(JobEvent::Progress { label: "Transcribing", done, total }),
+        )
+        .await;
+
+        match result {
+            Ok(out) => {
+                summary.chats += 1;
+                summary.media_errors.extend(out.media_errors);
+                summary.messages += out.meta.message_count;
+                summary.media += out.meta.media_count;
+                summary.transcripts += out.meta.transcript_count;
+                if request.is_single() && let Some(page) = out.html_path {
+                    summary.path = absolute(page);
+                }
+                let failed = |failures: &Failures, what: &str| -> Vec<String> {
+                    let text = |(count, reason): &(usize, String)| {
+                        request.note(chat, format!("{count} {what}: {reason}"))
+                    };
+                    failures.0.iter().map(text).collect()
+                };
+                summary.notes.extend(failed(&out.media_failures, "file(s) not downloaded"));
+                summary.notes.extend(failed(&out.transcript_failures, "transcription(s) failed"));
+            }
+            Err(e) => summary.notes.push(request.note(chat, format!("not exported: {e:#}"))),
+        }
+    }
+}

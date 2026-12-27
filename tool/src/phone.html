@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Send missing files</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 24px 18px 48px; max-width: 560px; background: #0b1014; color: #e9edef; font: 16px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 22px; font-weight: 500; margin: 0 0 4px; }
+  p, li { color: #aab4b9; margin: 8px 0; }
+  b { color: #e9edef; font-weight: 500; }
+  ol { padding-left: 22px; }
+  .path { display: block; background: #1f272a; border-radius: 10px; padding: 9px 12px; margin: 6px 0; font: 14px/1.45 ui-monospace, monospace; color: #d9fdd3; overflow-wrap: anywhere; }
+  .path small { display: block; color: #8d999f; font: 12.5px/1.4 system-ui, sans-serif; }
+  .button { display: block; text-align: center; background: #21c063; color: #06170d; font-weight: 600; border-radius: 26px; padding: 14px; margin: 18px 0 10px; }
+  .button.second { background: #1f272a; color: #d9fdd3; }
+  .button:focus-within, .button:focus-visible { outline: 2px solid #d9fdd3; outline-offset: 3px; }
+  input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  /* Each step takes the whole screen, so it is clear where you are */
+  .full { min-height: 82vh; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+  .full h1 { font-size: 30px; margin: 18px 0 6px; }
+  .full p { font-size: 17px; }
+  .full svg { width: 104px; height: 104px; margin: 0 auto; color: #21c063; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .full.warn svg { color: #e9b949; }
+  .full .next { background: #103529; color: #d9fdd3; border-radius: 16px; padding: 16px; margin: 20px 0; font-size: 18px; font-weight: 500; }
+  progress { width: 100%; height: 14px; margin: 18px 0 6px; accent-color: #21c063; }
+  .button { width: 100%; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main id="choose">
+  <h1>Send missing files</h1>
+  <p id="intro">Checking what is missing</p>
+  <ol>
+    <li>Tap <b>Choose folder</b> and open the menu to pick your phone's storage.</li>
+    <li><span id="where">Go to the folder of the app you use:</span>
+      <span class="path" id="normal"><small>WhatsApp</small>Android / media / com.whatsapp / WhatsApp / Media</span>
+      <span class="path" id="business"><small>WhatsApp Business</small>Android / media / com.whatsapp.w4b / WhatsApp Business / Media</span>
+    </li>
+    <li>Tap <b>Use this folder</b> and allow it. Your browser may say it uploads everything, but only files that can match are sent, straight to your computer.</li>
+  </ol>
+  <label class="button"><input type="file" id="folder" webkitdirectory multiple />Choose folder</label>
+  <p>If your phone does not allow that folder, choose the files yourself:</p>
+  <label class="button second"><input type="file" id="files" multiple />Choose files</label>
+</main>
+
+<section id="busy" class="full" hidden role="status">
+  <h1 id="busyTitle">Checking</h1>
+  <progress id="bar" max="1" value="0"></progress>
+  <p id="busyText">Keep this page open</p>
+</section>
+
+<section id="end" class="full" hidden role="status">
+  <svg id="good" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7.500 12.500 3 3 6-6.500"/></svg>
+  <svg id="bad" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 16.500v.01"/></svg>
+  <h1 id="endTitle"></h1>
+  <p id="endText"></p>
+  <div class="next" id="next">Now go back to your computer</div>
+  <button class="button second" id="again" type="button">Try another folder</button>
+</section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const base = location.pathname.replace(/\/$/, '');
+const count = (n, one, many) => n.toLocaleString() + ' ' + (n === 1 ? one : many);
+let sending = false;
+
+function show(step) {
+  for (const id of ['choose', 'busy', 'end']) $(id).hidden = id !== step;
+  scrollTo(0, 0);
+}
+function finish(good, title, text, next, again) {
+  $('end').className = 'full' + (good ? '' : ' warn');
+  $('good').toggleAttribute('hidden', !good);
+  $('bad').toggleAttribute('hidden', good);
+  $('endTitle').textContent = title;
+  $('endText').textContent = text;
+  $('next').hidden = !next;
+  $('again').hidden = !again;
+  show('end');
+}
+const unreachable = () => finish(false, 'No connection', 'This page is closed on your computer, or your phone is in another network. Open the QR code on your computer and scan it again.', false, false);
+
+// The folders of WhatsApp Business have its name: "WhatsApp Business Images"
+function whichApp(files) {
+  const paths = files.map((f) => f.webkitRelativePath || '');
+  if (paths.some((p) => /WhatsApp Business /.test(p))) return true;
+  return paths.some((p) => /WhatsApp (Images|Video|Voice Notes|Stickers|Documents|Audio)/.test(p)) ? false : null;
+}
+
+async function needed() {
+  const response = await fetch(base + '/sizes', { cache: 'no-store' });
+  if (!response.ok) throw new Error('closed');
+  return response.json();
+}
+const report = (status) => fetch(base + '/status', { method: 'POST', body: JSON.stringify(status) }).catch(() => {});
+
+function send(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('POST', base + '/file');
+    request.upload.onprogress = (e) => onProgress(e.loaded);
+    request.onload = () => {
+      if (request.status === 410) reject(new Error('closed'));
+      else resolve(request.status === 200 && JSON.parse(request.responseText).matched);
+    };
+    request.onerror = () => reject(new Error('closed'));
+    request.send(file);
+  });
+}
+
+async function check(files) {
+  if (sending) return;
+  sending = true;
+  $('busyTitle').textContent = 'Checking ' + count(files.length, 'file', 'files');
+  $('busyText').textContent = 'Keep this page open';
+  $('bar').value = 0;
+  show('busy');
+  try {
+    let state = await needed();
+    const possible = files.filter((f) => state.sizes.includes(f.size));
+    const bytes = possible.reduce((sum, f) => sum + f.size, 0) || 1;
+    let done = 0, found = 0;
+    for (const [i, file] of possible.entries()) {
+      $('busyTitle').textContent = 'Sending ' + (i + 1) + ' of ' + possible.length;
+      report({ stage: 'sending', done: i + 1, total: possible.length });
+      const progress = (loaded) => {
+        const part = Math.min(1, (done + loaded) / bytes);
+        $('bar').value = part;
+        $('busyText').textContent = Math.round(part * 100) + '%. Keep this page open';
+      };
+      progress(0);
+      // Another file may have been the missing one of that size
+      if (state.sizes.includes(file.size) && await send(file, progress)) {
+        found++;
+        state = await needed();
+      }
+      done += file.size;
+    }
+    state = await needed();
+    await report({ stage: 'finished', checked: files.length, business: whichApp(files) });
+    if (found > 0) {
+      const left = state.missing > 0 ? ' ' + count(state.missing, 'file is', 'files are') + ' still missing.' : ' Nothing is missing now.';
+      finish(true, 'Done', count(found, 'file', 'files') + ' recovered.' + left, true, state.missing > 0);
+    } else {
+      finish(false, 'Nothing found', 'None of the ' + count(files.length, 'file', 'files') + ' there is a missing one. Your phone may no longer have them.', true, true);
+    }
+    navigator.vibrate?.(found > 0 ? 200 : 60);
+  } catch {
+    unreachable();
+  } finally {
+    sending = false;
+    $('folder').value = $('files').value = '';
+  }
+}
+for (const id of ['folder', 'files']) {
+  $(id).addEventListener('change', (e) => { if (e.target.files.length) check([...e.target.files]); });
+}
+$('again').addEventListener('click', () => { refresh(); show('choose'); });
+function refresh() {
+  needed().then((state) => {
+    if (typeof state.business === 'boolean') {
+      $('where').textContent = 'Go to this folder:';
+      $('normal').hidden = state.business;
+      $('business').hidden = !state.business;
+    }
+    $('intro').textContent = count(state.missing, 'file is', 'files are') + ' missing in your export. Your phone may still have ' + (state.missing === 1 ? 'it.' : 'some of them.');
+  }, unreachable);
+}
+refresh();
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+/target/
+/dist/
+/data/
+/exports/
+.env
+*.log
+__pycache__/
+.venv/

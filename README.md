@@ -1,0 +1,236 @@
+# WhatsApp Export CLI (`wa-export`)
+
+Exports your WhatsApp chats, with photos, audio, files and transcripts, to pages you can read offline. Made by [zar.software](https://zar.software).
+
+> **Unofficial app.** Not affiliated with, endorsed by or connected to WhatsApp or Meta. It links to your account like WhatsApp Web does, but WhatsApp's terms do not allow unofficial apps, and accounts that use them can be restricted. Use it at your own risk, and only to export your own chats.
+
+What it does:
+
+- Links as a WhatsApp companion device via a terminal QR code (no Android emulator or root required).
+- Syncs chats, contacts, LID mappings, and messages into a local SQLite database (`rusqlite` bundled), with optional on-demand history backfill from your phone.
+- Interactive terminal app: browse and search your chats, export one or all of them, and set up transcription without installing anything by hand. Every step is also a command, for scripts.
+- Downloads photos, videos, voice notes, audio files, stickers, and documents, with automatic phone re-upload requests when older CDN links expire.
+- Transcribes voice notes, audio files, and video audio tracks via:
+  - Your own computer with an NVIDIA GPU, using the included OpenAI-compatible server in `tool/transcribe-server`.
+  - Local CPU Whisper (`faster-whisper` or `whisper` CLI).
+  - Any OpenAI-compatible Whisper API (Groq, OpenAI).
+- Generates per-chat offline archives in `exports/<chat>/`:
+  - `index.html`: self-contained offline WhatsApp-style viewer (dark/light toggle, full-text search across messages and transcripts, media filters, photo lightbox, audio/video players, inline transcripts).
+  - `chat.md`: clean Markdown transcript with relative `./media/...` links and blockquoted transcripts.
+  - `messages.json` and `media/` folder.
+
+The app is in [`tool`](tool). The commands below run from that folder.
+
+## Quick Start
+
+You need [Rust](https://rustup.rs) 1.95 or newer and a C compiler (`build-essential` on Debian and Ubuntu, the Visual Studio Build Tools on Windows).
+
+```bash
+git clone https://github.com/thedackss/wa-export.git
+cd wa-export/tool
+cargo build --release
+./target/release/wa-export
+```
+
+The first build takes a few minutes. This opens the interactive app. The first time it shows a QR code: scan it in WhatsApp on your phone (Linked devices > Link a device) and keep WhatsApp open on it while your chats arrive. The code needs a window of about 70 x 46 characters.
+
+| Key | Action |
+|---|---|
+| Up, Down, Page Up, Page Down | Move through the chats, down to the `Export all` button |
+| Any text | Search by name or number, ignoring accents. `Export all` then exports only the matches. |
+| Enter | Open the export options of the selected chat, or press the highlighted button |
+| Left, Right | Change the selected option |
+| Ctrl+R | Sync again, or reconnect |
+| Esc | Go back, clear the search, cancel an export, or quit |
+| Ctrl+C | Quit |
+
+Before exporting it asks whether to:
+
+- fetch older messages from your phone (up to 250, up to 1,000, or everything it has),
+- include photos, audio and files,
+- turn voice notes, audio and videos into text, on this computer or on your server (offered when `TRANSCRIBE_URL` is set).
+
+Transcribing videos also needs `ffmpeg` in `PATH`, or next to the program.
+
+## Other Ways to Build It
+
+The result is a single program that needs nothing else installed: you can copy it to another computer with the same system.
+
+### Windows from Linux
+
+Requires [cargo-xwin](https://github.com/rust-cross/cargo-xwin):
+
+```bash
+cargo xwin build --release --target x86_64-pc-windows-msvc
+# target/x86_64-pc-windows-msvc/release/wa-export.exe
+```
+
+Run it in Windows Terminal. For video transcription, install `ffmpeg` with `winget install Gyan.FFmpeg`.
+
+### Docker (includes `ffmpeg`)
+
+```bash
+docker build -t wa-export .
+docker run -it --rm \
+  -v "$(pwd)/data:/data" \
+  -v "$(pwd)/exports:/exports" \
+  wa-export
+```
+
+Recovering files from the phone does not work inside Docker unless the container uses the network of the host (`--network host`, on Linux).
+
+## Transcribing on Your Own GPU Server
+
+Start the server in `tool/transcribe-server` on a Windows or Linux computer with an NVIDIA GPU:
+
+```bash
+cd transcribe-server
+docker compose up --build -d
+# or directly with Python:
+pip install -r requirements.txt
+python server.py
+```
+
+Check it from the computer that runs `wa-export`, with the name or IP of the GPU computer:
+
+```bash
+curl http://my-gpu-pc:8000/health
+```
+
+Copy `.env.example` to `.env` and set:
+
+```env
+TRANSCRIBE_MODE=api
+TRANSCRIBE_URL=http://my-gpu-pc:8000/v1/audio/transcriptions
+TRANSCRIBE_MODEL=large-v3-turbo
+```
+
+The server accepts requests from anyone who can reach it. Outside a network you trust, set `TRANSCRIBE_API_KEY` on both sides.
+
+Transcripts are cached in SQLite by media SHA-256 hash, so re-exporting a chat does not re-transcribe already-processed files.
+
+## Recovering Expired Files
+
+WhatsApp deletes files from its servers after a few weeks. The export then asks your phone for a new copy, but some phones send it locked with a key they do not share, so it cannot be opened. Your phone still keeps its own copies, and the app can get them from there. When files are missing, the last box offers:
+
+- **Get from phone (Android only)**: shows a QR code that opens a page on your phone. Choose the `Media` folder of WhatsApp there:
+  - WhatsApp: `Android/media/com.whatsapp/WhatsApp/Media`
+  - WhatsApp Business: `Android/media/com.whatsapp.w4b/WhatsApp Business/Media`
+- **Look in a folder**: searches a folder on this computer, for example a copy of `Media`.
+
+Files are matched by their content (SHA-256), so names and dates do not matter and two files are never mixed up. Your folders are only read.
+
+About the page for the phone:
+
+- The phone has to reach this computer through the network. If the address shown is not the right one, set `WA_EXPORT_ADDRESS` to another IP of this computer.
+- It only sends files whose size matches a missing one, straight to this computer and not through the internet. The connection is plain HTTP, so use a network you trust.
+- The address has a random secret and works only while the QR screen is open.
+
+iPhones do not give access to the folder of WhatsApp.
+
+## Transcribing on This Computer (CPU)
+
+No GPU server needed; the audio never leaves the computer. In the app, set "Turn audio into text" to "On this computer". The first time it asks before downloading the tool (about 400 MB, into `data/whisper-env`) and the speech model (145 MB to 1.5 GB depending on the quality).
+
+It needs [uv](https://docs.astral.sh/uv/) or Python with the `venv` module. Once installed, the commands use it too:
+
+```bash
+wa-export export "Alice" --transcribe local --local-model small --language es
+```
+
+## Commands
+
+The examples use `wa-export`. From the `tool` folder, run the built binary as `./target/release/wa-export` (build it with `cargo build --release`). `data/` and `exports/` are created in the folder you run it from.
+
+| Command | What it does | Connects to WhatsApp |
+|---|---|---|
+| `wa-export` | Opens the interactive app | yes, unless `--offline` |
+| `wa-export login` | Links this computer with a QR code and saves the first history | yes |
+| `wa-export sync` | Fetches what is new since the last connection | yes |
+| `wa-export chats` | Lists the saved chats | no |
+| `wa-export export` | Exports one chat to a folder | yes, unless `--offline` |
+| `wa-export logout` | Deletes the saved session from this computer | no |
+
+`wa-export help <command>` prints every option.
+
+### Typical use
+
+```bash
+wa-export login                               # once: scan the QR code
+wa-export chats                               # find the chat
+wa-export export "Alice" --backfill 20        # export it, fetching older messages first
+```
+
+### login
+
+```bash
+wa-export login
+```
+
+Scan the QR code from WhatsApp on your phone (Linked devices > Link a device) and keep WhatsApp open on it until the command ends. It finishes after a minute without new history. The codes expire in under 3 minutes; run the command again to get new ones.
+
+### sync
+
+```bash
+wa-export sync
+wa-export sync --wait-secs 60                 # wait longer for new messages (default 25)
+```
+
+### chats
+
+```bash
+wa-export chats                               # the 40 most recent
+wa-export chats -n 200                        # up to 200
+wa-export chats -s "angel"                    # by name or number, ignoring case and accents
+wa-export chats --all                         # include empty chats
+```
+
+WhatsApp also sends chats that hold only automatic notices and that the phone does not show; they are hidden unless you pass `--all`. `(no name)` means WhatsApp sent no name for that number. `MESSAGES` includes automatic notices.
+
+### export
+
+```bash
+wa-export export                              # choose the chat from a menu
+wa-export export "Alice"                      # by name
+wa-export export 5512345678                   # by phone number, or part of it
+wa-export export "Alice" --since 2026-01-01 --until 2026-06-30
+wa-export export "Alice" --offline            # only what is already saved
+```
+
+If several chats match, it asks which one. Exporting again updates the same folder and does not download existing media twice. Files that expired on WhatsApp's servers are requested from your phone, so keep WhatsApp open on it.
+
+| Option | Effect |
+|---|---|
+| `--backfill N` | First ask the phone for up to N batches of older messages, about 50 each. It continues from the oldest saved message and stops when there are no more. Keep WhatsApp open on the phone. |
+| `--since`, `--until` | Only messages between these dates (`YYYY-MM-DD`, local time, both included) |
+| `--media-folder PATH` | First look for the files in this folder, by content. See [Recovering Expired Files](#recovering-expired-files). |
+| `--no-media` | Do not download photos, videos, audio or documents. This also skips transcription. |
+| `--no-html`, `--no-markdown` | Do not write `index.html` or `chat.md` |
+| `--transcribe MODE` | `off` (existing transcripts are kept), `api` (your GPU server or a hosted API), `local` (this computer's CPU) or `auto` (`api` if a URL or key is set, otherwise `local`) |
+| `--language es` | Language of the audio, instead of detecting it |
+| `--offline` | Do not connect. Media that was never downloaded is listed as unavailable. |
+| `-o PATH` | Where to write exports (default `./exports`) |
+
+The result is a folder per chat in `exports/`. Open its `index.html` in a browser to read it.
+
+### logout
+
+```bash
+wa-export logout                              # keep the saved chats
+wa-export logout --all                        # also delete saved chats and transcripts
+```
+
+This does not unlink the device on WhatsApp's side: remove it on your phone too, in Linked devices. Files in `exports/` are never deleted.
+
+### Your data
+
+- `data/session.sqlite` holds the keys of the linked device. Anyone with this file can read your WhatsApp: do not share it or commit it.
+- `data/store.sqlite` holds the saved messages and transcripts.
+- `data/whisper-env` holds the transcription tool, if you installed it. You can delete it at any time.
+- `exports/` holds the exported chats, unencrypted.
+
+Use `--data-dir PATH` to keep `data/` somewhere else.
+
+## License
+
+[MIT](LICENSE)
