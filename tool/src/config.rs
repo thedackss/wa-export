@@ -79,18 +79,71 @@ fn env_non_empty(key: &str) -> Option<String> {
     })
 }
 
+/// Where things are kept when the user does not say it.
+#[derive(Debug, PartialEq)]
+struct Folders {
+    data: PathBuf,
+    exports: PathBuf,
+}
+
+impl Folders {
+    fn find() -> Self {
+        let program = env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_path_buf()));
+        let near = [Some(PathBuf::from(".")), program];
+        Self::choose(near.into_iter().flatten(), user_data_folder(), home())
+    }
+
+    /// A `data` folder with a session or chats in it, here or next to the program, is used
+    /// as it is: that also allows carrying everything on a USB drive. Otherwise the session
+    /// goes where programs keep private data, and the exports where they are easy to find.
+    fn choose(
+        near: impl Iterator<Item = PathBuf>,
+        user_data: Option<PathBuf>,
+        home: Option<PathBuf>,
+    ) -> Self {
+        for folder in near {
+            let data = folder.join("data");
+            if ["session.sqlite", "store.sqlite"].iter().any(|file| data.join(file).exists()) {
+                return Self { data, exports: folder.join("exports") };
+            }
+        }
+        Self {
+            data: user_data.map_or_else(|| PathBuf::from("data"), |path| path.join("wa-export")),
+            // Not in Documents, which Windows often uploads to OneDrive
+            exports: home.map_or_else(|| PathBuf::from("exports"), |path| path.join("wa-export")),
+        }
+    }
+}
+
+fn home() -> Option<PathBuf> {
+    env_non_empty(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+}
+
+fn user_data_folder() -> Option<PathBuf> {
+    if cfg!(windows) {
+        env_non_empty("LOCALAPPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        Some(home()?.join("Library").join("Application Support"))
+    } else {
+        env_non_empty("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| Some(home()?.join(".local").join("share")))
+    }
+}
+
 pub fn load_config(overrides: ConfigOverrides) -> AppConfig {
     let _ = dotenvy::dotenv();
 
+    let folders = Folders::find();
     let data_dir = overrides
         .data_dir
         .or_else(|| env_non_empty("WA_EXPORT_DATA_DIR").map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("./data"));
+        .unwrap_or(folders.data);
 
     let out_dir = overrides
         .out_dir
         .or_else(|| env_non_empty("WA_EXPORT_OUT_DIR").map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("./exports"));
+        .unwrap_or(folders.exports);
 
     let api_key = overrides
         .transcribe_api_key
@@ -148,5 +201,35 @@ pub fn load_config(overrides: ConfigOverrides) -> AppConfig {
             tools_dir,
             worker: Arc::default(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_using_a_data_folder_that_is_already_there() {
+        let tmp = tempfile::tempdir().unwrap();
+        let near = tmp.path().join("Downloads");
+        let choose = || {
+            Folders::choose(
+                [near.clone()].into_iter(),
+                Some(PathBuf::from("/user/private")),
+                Some(PathBuf::from("/user")),
+            )
+        };
+        let own = Folders {
+            data: PathBuf::from("/user/private/wa-export"),
+            exports: PathBuf::from("/user/wa-export"),
+        };
+        assert_eq!(choose(), own);
+        // A folder with the same name that is not ours
+        std::fs::create_dir_all(near.join("data")).unwrap();
+        assert_eq!(choose(), own);
+
+        std::fs::write(near.join("data").join("session.sqlite"), b"").unwrap();
+        let portable = Folders { data: near.join("data"), exports: near.join("exports") };
+        assert_eq!(choose(), portable);
     }
 }

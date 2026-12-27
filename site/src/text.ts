@@ -54,7 +54,7 @@ const en = {
   ],
   getTitle: 'Get wa-export',
   get: [
-    ['Windows', 'Create a folder, put the file in it and open it. Make the window large so the QR code fits.'],
+    ['Windows', 'Open the file, there is nothing to install. Make the window large so the QR code fits.'],
     ['Linux', 'For 64-bit computers. Make it executable and run it in a terminal.'],
   ],
   guide: 'Full guide and other ways to install it',
@@ -110,7 +110,7 @@ const es: typeof en = {
   ],
   getTitle: 'Descarga wa-export',
   get: [
-    ['Windows', 'Crea una carpeta, pon ahí el archivo y ábrelo. Agranda la ventana para que quepa el código QR.'],
+    ['Windows', 'Abre el archivo, no hay nada que instalar. Agranda la ventana para que quepa el código QR.'],
     ['Linux', 'Para computadoras de 64 bits. Dale permiso de ejecución y ábrela en una terminal.'],
   ],
   guide: 'Guía completa y otras formas de instalarla',

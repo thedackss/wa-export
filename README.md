@@ -14,7 +14,7 @@ What it does:
   - Your own computer with an NVIDIA GPU, using the included OpenAI-compatible server in `tool/transcribe-server`.
   - Local CPU Whisper (`faster-whisper` or `whisper` CLI).
   - Any OpenAI-compatible Whisper API (Groq, OpenAI).
-- Generates per-chat offline archives in `exports/<chat>/`:
+- Generates an offline archive for each chat, in its own folder:
   - `index.html`: self-contained offline WhatsApp-style viewer (dark/light toggle, full-text search across messages and transcripts, media filters, photo lightbox, audio/video players, inline transcripts).
   - `chat.md`: clean Markdown transcript with relative `./media/...` links and blockquoted transcripts.
   - `messages.json` and `media/` folder.
@@ -133,7 +133,7 @@ iPhones do not give access to the folder of WhatsApp.
 
 ## Transcribing on This Computer (CPU)
 
-No GPU server needed; the audio never leaves the computer. In the app, set "Turn audio into text" to "On this computer". The first time it shows what it has to download and from where, and asks before starting: the tool (about 530 MB on disk), the speech model (145 MB to 1.5 GB, depending on the quality) and, if you have an NVIDIA graphics card, its libraries (about 1.9 GB), which make it much faster. Nothing has to be installed before: everything goes into `data/whisper`.
+No GPU server needed; the audio never leaves the computer. In the app, set "Turn audio into text" to "On this computer". The first time it shows what it has to download and from where, and asks before starting: the tool (about 530 MB on disk), the speech model (145 MB to 1.5 GB, depending on the quality) and, if you have an NVIDIA graphics card, its libraries (about 1.9 GB), which make it much faster. Nothing has to be installed before: everything goes into the private folder of the app.
 
 Once installed, the commands use it too:
 
@@ -143,7 +143,7 @@ wa-export export "Alice" --transcribe local --local-model small --language es
 
 ## Commands
 
-The examples use `wa-export`. From the `tool` folder, run the built binary as `./target/release/wa-export` (build it with `cargo build --release`). `data/` and `exports/` are created in the folder you run it from.
+The examples use `wa-export`. From the `tool` folder, run the built binary as `./target/release/wa-export` (build it with `cargo build --release`).
 
 | Command | What it does | Connects to WhatsApp |
 |---|---|---|
@@ -212,9 +212,9 @@ If several chats match, it asks which one. Exporting again updates the same fold
 | `--transcribe MODE` | `off` (existing transcripts are kept), `api` (your GPU server or a hosted API), `local` (this computer's CPU) or `auto` (`api` if a URL or key is set, otherwise `local`) |
 | `--language es` | Language of the audio, instead of detecting it |
 | `--offline` | Do not connect. Media that was never downloaded is listed as unavailable. |
-| `-o PATH` | Where to write exports (default `./exports`) |
+| `-o PATH` | Where to write exports (see [Your data](#your-data) for the default) |
 
-The result is a folder per chat in `exports/`. Open its `index.html` in a browser to read it.
+The result is a folder per chat. See [Your data](#your-data) for where it is. Open its `index.html` in a browser to read it.
 
 ### logout
 
@@ -223,16 +223,27 @@ wa-export logout                              # keep the saved chats
 wa-export logout --all                        # also delete saved chats and transcripts
 ```
 
-This does not unlink the device on WhatsApp's side: remove it on your phone too, in Linked devices. Files in `exports/` are never deleted.
+This does not unlink the device on WhatsApp's side: remove it on your phone too, in Linked devices. Exported chats are never deleted.
 
 ### Your data
 
-- `data/session.sqlite` holds the keys of the linked device. Anyone with this file can read your WhatsApp: do not share it or commit it.
-- `data/store.sqlite` holds the saved messages and transcripts.
-- `data/whisper` holds the transcription tool, if you installed it. You can delete it at any time.
-- `exports/` holds the exported chats, unencrypted.
+The session, messages and transcription tool are kept in a private folder of your user, and the exported chats in another one that is easy to find:
 
-Use `--data-dir PATH` to keep `data/` somewhere else.
+| System | Private data | Exported chats |
+|---|---|---|
+| Windows | `%LOCALAPPDATA%\wa-export` | `C:\Users\you\wa-export` |
+| Linux | `~/.local/share/wa-export` | `~/wa-export` |
+| macOS | `~/Library/Application Support/wa-export` | `~/wa-export` |
+
+If there is already a `data` folder with a session next to the program, or where you run it, the app uses it and puts the chats in `exports` beside it. That way you can carry everything on a USB drive. `--data-dir` and `-o` choose other folders.
+
+In the private folder:
+
+- `session.sqlite` holds the keys of the linked device. Anyone with this file can read your WhatsApp: do not share it or commit it.
+- `store.sqlite` holds the saved messages and transcripts.
+- `whisper` holds the transcription tool, if you installed it. You can delete it at any time.
+
+The exported chats are not encrypted.
 
 ## License
 
