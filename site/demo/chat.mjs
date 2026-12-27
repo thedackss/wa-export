@@ -1,0 +1,61 @@
+// The invented chat of the demo. `from: null` is the person who exported it.
+const at = (day, time) => `2026-10-${day}T${time}:00`;
+
+export const chats = {
+  es: {
+    title: 'Viaje a Oaxaca',
+    pdf: { file: 'Itinerario Oaxaca.pdf', title: 'Itinerario: Oaxaca', days: [['Viernes 30', 'Llegada 13:40. Casa en Jalatlaco. Cena en el mercado.'], ['Sábado 31', 'Monte Albán temprano. Comparsas por la noche.'], ['Domingo 1', 'Hierve el Agua y palenque. Panteón de Xoxocotlán.'], ['Lunes 2', 'Compras en el centro. Regreso 18:15.']] },
+    voices: {
+      lucia: { voice: 'ef_dora', lang: 'es', text: 'Oigan, ya hablé con la señora de la casa. Dice que sí nos la aparta, pero necesita la mitad del pago antes del jueves. ¿Cómo ven?' },
+      mateo: { voice: 'em_alex', lang: 'es', text: 'Yo manejo de ida, sin problema. Pero salimos a las seis de la mañana, y el que no esté listo se queda sin café.' },
+    },
+    messages: [
+      { t: at(23, '19:02'), from: 'Lucía', text: '¡Ya tenemos fecha! Del 30 de octubre al 2 de noviembre' },
+      { t: at(23, '19:03'), from: 'Lucía', text: 'Justo para Día de Muertos' },
+      { t: at(23, '19:05'), from: null, text: 'Por fin. ¿Dónde nos quedamos?' },
+      { t: at(23, '19:11'), from: 'Lucía', photo: 'house.jpg', text: 'Encontré esta casa en Jalatlaco, a diez minutos caminando del centro' },
+      { t: at(23, '19:12'), from: 'Mateo', text: 'Esa puerta está increíble' },
+      { t: at(23, '19:12'), from: 'Mateo', text: 'Yo digo que sí' },
+      { t: at(23, '19:20'), from: null, reply: 3, text: 'Me gusta. ¿Tiene lugar para el coche?' },
+      { t: at(23, '19:21'), from: 'Lucía', text: 'Sí, adentro' },
+      { t: at(24, '10:15'), from: 'Lucía', voice: 'lucia' },
+      { t: at(24, '10:22'), from: null, text: 'Va, hoy le transfiero mi parte' },
+      { t: at(24, '10:23'), from: 'Mateo', text: '👍' },
+      { t: at(24, '10:40'), from: 'Mateo', voice: 'mateo' },
+      { t: at(24, '10:41'), from: null, sticker: true },
+      { t: at(24, '18:30'), from: null, pdf: true, text: 'Armé un plan por día. Cámbienle lo que quieran' },
+      { t: at(24, '18:52'), from: 'Lucía', text: 'Perfecto. Yo agregaría esto para el domingo, dicen que hay que llegar temprano: https://es.wikipedia.org/wiki/Hierve_el_Agua' },
+      { t: at(25, '07:18'), from: 'Mateo', photo: 'valley.jpg', text: 'Mi tío vive por allá y me mandó esto hoy. Así va a estar' },
+      { t: at(25, '08:02'), from: null, text: 'No puede ser. Ya quiero que sea viernes' },
+      { t: at(25, '08:03'), from: 'Lucía', reply: 15, text: 'La voy a poner de fondo de pantalla' },
+    ],
+  },
+  en: {
+    title: 'Oaxaca trip',
+    pdf: { file: 'Oaxaca itinerary.pdf', title: 'Itinerary: Oaxaca', days: [['Friday 30', 'Arrive 13:40. House in Jalatlaco. Dinner at the market.'], ['Saturday 31', 'Monte Alban early. Street parades at night.'], ['Sunday 1', 'Hierve el Agua and a mezcal distillery. Xoxocotlan cemetery.'], ['Monday 2', 'Shopping downtown. Back at 18:15.']] },
+    voices: {
+      lucia: { voice: 'af_heart', lang: 'en-us', text: 'Hey, I just talked to the owner of the house. She will hold it for us, but she needs half of the money before Thursday. What do you think?' },
+      mateo: { voice: 'am_michael', lang: 'en-us', text: 'I can drive there, no problem. But we leave at six in the morning, and whoever is not ready gets no coffee.' },
+    },
+    messages: [
+      { t: at(23, '19:02'), from: 'Nora', text: 'We have a date! October 30 to November 2' },
+      { t: at(23, '19:03'), from: 'Nora', text: 'Right on time for Day of the Dead' },
+      { t: at(23, '19:05'), from: null, text: 'Finally. Where are we staying?' },
+      { t: at(23, '19:11'), from: 'Nora', photo: 'house.jpg', text: 'Found this house in Jalatlaco, ten minutes from the center on foot' },
+      { t: at(23, '19:12'), from: 'Sam', text: 'That door is amazing' },
+      { t: at(23, '19:12'), from: 'Sam', text: 'I vote yes' },
+      { t: at(23, '19:20'), from: null, reply: 3, text: 'I like it. Is there room for the car?' },
+      { t: at(23, '19:21'), from: 'Nora', text: 'Yes, inside' },
+      { t: at(24, '10:15'), from: 'Nora', voice: 'lucia' },
+      { t: at(24, '10:22'), from: null, text: 'Deal, I will send her my part today' },
+      { t: at(24, '10:23'), from: 'Sam', text: '👍' },
+      { t: at(24, '10:40'), from: 'Sam', voice: 'mateo' },
+      { t: at(24, '10:41'), from: null, sticker: true },
+      { t: at(24, '18:30'), from: null, pdf: true, text: 'I made a plan for each day. Change whatever you want' },
+      { t: at(24, '18:52'), from: 'Nora', text: 'Perfect. I would add this for Sunday, they say you have to get there early: https://en.wikipedia.org/wiki/Hierve_el_Agua' },
+      { t: at(25, '07:18'), from: 'Sam', photo: 'valley.jpg', text: 'My uncle lives there and sent me this today. This is what it will look like' },
+      { t: at(25, '08:02'), from: null, text: 'No way. Can it be Friday already?' },
+      { t: at(25, '08:03'), from: 'Nora', reply: 15, text: 'This is my new wallpaper' },
+    ],
+  },
+};
