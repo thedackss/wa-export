@@ -225,50 +225,12 @@ pub async fn command_exists(cmd: &str) -> bool {
         .unwrap_or(false)
 }
 
-async fn transcribe_via_local(
+/// For computers that already have the original Whisper.
+async fn transcribe_via_whisper_command(
     audio_path: &Path,
     model: &str,
     language: Option<&str>,
-    tools_dir: &Path,
 ) -> Result<TranscriptResult> {
-    if let Some(py) = find_python_with_faster_whisper(tools_dir).await {
-        let script = r#"
-import json, sys
-from faster_whisper import WhisperModel
-audio_path, model_name, lang = sys.argv[1], sys.argv[2], sys.argv[3] or None
-model = WhisperModel(model_name, device="auto", compute_type="int8")
-segments, info = model.transcribe(audio_path, language=lang, vad_filter=True)
-text = " ".join(s.text.strip() for s in segments).strip()
-print(json.dumps({"text": text, "language": getattr(info, "language", lang)}))
-"#;
-        let out = Command::new(py)
-            .arg("-c")
-            .arg(script.trim())
-            .arg(audio_path)
-            .arg(model)
-            .arg(language.unwrap_or(""))
-            .kill_on_drop(true)
-            .output()
-            .await?;
-
-        if !out.status.success() {
-            return Err(anyhow!(
-                "faster-whisper failed: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            ));
-        }
-
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        let last_line = stdout.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("{}");
-        let parsed: ApiTranscriptJson = serde_json::from_str(last_line)?;
-        return Ok(TranscriptResult {
-            text: parsed.text.unwrap_or_default().trim().to_string(),
-            language: parsed.language.or_else(|| language.map(str::to_string)),
-            model: format!("faster-whisper:{model}"),
-            engine: "local".to_string(),
-        });
-    }
-
     if command_exists("whisper").await {
         let out_dir = env::temp_dir().join(format!(
             "wa-export-whisper-{}-{}",
@@ -395,6 +357,23 @@ pub async fn transcribe_media_file(
         return Ok(Some(hit));
     }
 
+    if engine == TranscribeMode::Local
+        && let Some(python) = cfg.worker.python(cfg).await
+    {
+        // It opens any audio or video by itself
+        let spoken = cfg.worker.transcribe(&python, cfg, file_path).await?;
+        let result = spoken.map(|spoken| TranscriptResult {
+            text: spoken.text,
+            language: spoken.language,
+            model: format!("faster-whisper:{}", cfg.local_model),
+            engine: "local".to_string(),
+        });
+        if let Some(result) = &result {
+            remember(file_path, cfg, store, result)?;
+        }
+        return Ok(result);
+    }
+
     let needs_extract = kind == MessageKind::Video
         || file_path.extension().and_then(|e| e.to_str()) != Some("mp3");
 
@@ -437,11 +416,10 @@ pub async fn transcribe_media_file(
             .await?
         }
         TranscribeMode::Local => {
-            transcribe_via_local(
+            transcribe_via_whisper_command(
                 &prepared_path,
                 &cfg.local_model,
                 cfg.language.as_deref(),
-                &cfg.tools_dir,
             )
             .await?
         }
@@ -450,16 +428,21 @@ pub async fn transcribe_media_file(
 
     drop(temp_audio);
 
-    if let Some(s) = store
+    remember(file_path, cfg, store, &result)?;
+    Ok(Some(result))
+}
+
+fn remember(
+    file_path: &Path,
+    cfg: &TranscribeConfig,
+    store: Option<&WaStore>,
+    result: &TranscriptResult,
+) -> Result<()> {
+    if let Some(store) = store
         && !result.text.is_empty()
     {
-        let _ = s.save_transcript(
-            &transcript_cache_key(file_path, cfg)?,
-            &result.text,
-            &result.model,
-            result.language.as_deref(),
-        );
+        let key = transcript_cache_key(file_path, cfg)?;
+        let _ = store.save_transcript(&key, &result.text, &result.model, result.language.as_deref());
     }
-
-    Ok(Some(result))
+    Ok(())
 }

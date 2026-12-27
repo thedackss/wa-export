@@ -1,5 +1,7 @@
 //! Draws the app.
 
+use std::time::Duration;
+
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
@@ -9,7 +11,7 @@ use ratatui::widgets::{Block, Clear, Gauge, Padding, Paragraph, Row as TableRow,
 use super::app::{App, Connection, DoneButton, OLDER, Row, Screen};
 use crate::config::TranscribeMode;
 use crate::format_short_date;
-use crate::setup::{Missing, download_size_mb};
+use crate::setup::{Missing, downloads};
 use crate::types::ChatSummary;
 
 const ACCENT: Color = Color::Green;
@@ -83,7 +85,8 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
         (Connection::Failed(e), Screen::Chats | Screen::Options) => Some(e.clone()),
         _ => None,
     };
-    if let Some(text) = app.notice.clone().or(failure) {
+    let notice = app.notice.clone().filter(|_| app.screen != Screen::Options);
+    if let Some(text) = notice.or(failure) {
         frame.render_widget(Line::from(format!(" {text}")).yellow(), message);
     }
 
@@ -461,52 +464,78 @@ fn draw_options(frame: &mut Frame, app: &App, area: Rect) {
         Row::Language => "Choosing the language gives better results than detecting it.",
         },
     };
-    lines.push(Line::from(dim(hint)));
+    // Problems go here, where the person is looking
+    lines.push(match &app.notice {
+        Some(notice) => Line::from(notice.clone()).yellow(),
+        None => Line::from(dim(hint)),
+    });
     let title = format!("Export {}", target_title(app));
     let on_button = app.row >= rows.len();
-    let inner = popup(frame, area, title, lines.len() as u16, &[("Start export", on_button)]);
+    // A long problem takes several lines
+    let width = area.width.min(POPUP_WIDTH).saturating_sub(6).max(1) as usize;
+    let height = lines.iter().map(|l| l.width().div_ceil(width).max(1)).sum::<usize>() as u16;
+    let inner = popup(frame, area, title, height, &[("Start export", on_button)]);
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
 fn draw_confirm_tool(frame: &mut Frame, app: &App, area: Rect) {
     let model = app.choices.model();
     let quality = quality_name(model);
-    let size = download_size_mb(app.missing, model);
-    let (title, reason, size) = match app.missing {
-        Missing::Tool => (
+    let (title, reason) = match app.missing {
+        Missing::Tool { .. } => (
             "Download the transcription tool?".to_string(),
-            "Turning audio into text needs a one-time download:".to_string(),
-            format!("  up to {size} MB"),
+            "Turning audio into text needs these downloads, only once:".to_string(),
         ),
         Missing::Model => (
             format!("Download the \"{quality}\" speech model?"),
             format!("You have the tool, but \"{quality}\" quality uses its own speech model:"),
-            format!("  about {size} MB, only once"),
         ),
     };
-    let lines = vec![
-        Line::from(reason),
-        Line::default(),
-        Line::from(size).bold(),
-        Line::default(),
-        Line::from("After that it works without internet, and your audio stays on this computer."),
-    ];
+    let list = downloads(app.missing, model);
+    let mut lines = vec![Line::from(reason), Line::default()];
+    for (name, size, source) in &list {
+        lines.push(Line::from(vec![
+            Span::raw(format!("{name:<34}")).bold(),
+            Span::raw(format!("about {}", megabytes(*size))),
+        ]));
+        lines.push(Line::from(dim(format!("  {source}"))));
+    }
+    lines.push(Line::default());
+    if list.len() > 1 {
+        let total = list.iter().map(|(_, size, _)| size).sum();
+        lines.push(Line::from(format!("It uses about {} of your disk.", megabytes(total))));
+    }
+    lines.push(Line::from("After that it works without internet, and your audio stays on this computer."));
     let inner = popup(
         frame,
         area,
         title,
-        5,
+        lines.len() as u16,
         &[("Download", app.accept_tool), ("Not now", !app.accept_tool)],
     );
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), inner);
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
+fn megabytes(mb: u64) -> String {
+    if mb < 1000 { format!("{mb} MB") } else { format!("{:.1} GB", mb as f64 / 1000.0) }
+}
+
+/// Rounded, because it is an estimate.
+fn about(left: Duration) -> String {
+    match left.as_secs() {
+        0..=59 => "less than a minute left".to_string(),
+        s @ 60..=5399 => format!("about {} min left", s.div_ceil(60)),
+        s => format!("about {:.0} hours left", s as f64 / 3600.0),
+    }
 }
 
 fn draw_running(frame: &mut Frame, app: &App, area: Rect) {
     let progress = &app.progress;
     // Names its key and is not focused: a second Enter on "Start export" must not cancel
     let title = format!("Exporting {}", target_title(app));
-    let inner = popup(frame, area, title, 4, &[("Esc: cancel", false)]);
-    let [chat, _, step, bar] = Layout::vertical([
+    let inner = popup(frame, area, title, 5, &[("Esc: cancel", false)]);
+    let [chat, _, step, bar, below] = Layout::vertical([
+        Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(1),
@@ -521,13 +550,20 @@ fn draw_running(frame: &mut Frame, app: &App, area: Rect) {
         );
     }
     let label = if progress.step.is_empty() { "Starting" } else { &progress.step };
-    frame.render_widget(Line::from(format!("{} {label}", spinner(app))), step);
+    let left = progress.time_left().map(|left| format!("   {}", about(left))).unwrap_or_default();
+    frame.render_widget(
+        Line::from(vec![Span::raw(format!("{} {label}", spinner(app))), dim(left)]),
+        step,
+    );
+    if let Some(source) = &progress.source {
+        frame.render_widget(Line::from(dim(format!("from {source}"))), below);
+    }
     if let Some((done, total)) = progress.count {
         frame.render_widget(
             Gauge::default()
                 .gauge_style(Style::new().fg(ACCENT).bg(Color::DarkGray))
-                .ratio(if total == 0 { 1.0 } else { done as f64 / total as f64 })
-                .label(format!("{done} of {total}")),
+                .ratio(if total == 0 { 0.0 } else { (done as f64 / total as f64).min(1.0) })
+                .label(format!("{done} of {total}{}", progress.unit)),
             bar,
         );
     }
@@ -582,6 +618,7 @@ mod tests {
     use super::*;
     use crate::tui::app::tests::{app, press};
     use crate::phone::PhoneEvent;
+    use crate::setup::Download;
     use crate::tui::job::{JobEvent, Summary};
     use crate::whatsapp::{SessionEvent, render_terminal_qr};
     use ratatui::Terminal;
@@ -666,10 +703,29 @@ mod tests {
         app.screen = Screen::ConfirmTool;
         app.choices.model = 0;
         let shown = screen(&app, 100, 30);
-        assert!(shown.contains("transcription tool?") && shown.contains("545 MB"));
+        assert!(shown.contains("transcription tool?") && shown.contains("https://pypi.org"));
+        app.missing = Missing::Tool { gpu: true };
+        let shown = screen(&app, 80, 24);
+        assert!(shown.contains("NVIDIA") && shown.contains("[ Download ]"));
         app.missing = Missing::Model;
         let shown = screen(&app, 100, 30);
         assert!(shown.contains("\"Fast\" speech model?") && shown.contains("145 MB"));
+        assert!(shown.contains("https://huggingface.co/Systran/faster-whisper-base"));
+
+        app.screen = Screen::Running;
+        app.on_job(JobEvent::Download(Download {
+            label: "Downloading the speech model".to_string(),
+            source: "https://huggingface.co/x".to_string(),
+            done_mb: 612,
+            total_mb: 1530,
+        }));
+        let shown = screen(&app, 100, 30);
+        for text in ["612 of 1530 MB", "from https://huggingface.co/x", "Downloading the speech model"] {
+            assert!(shown.contains(text), "{text}");
+        }
+
+        app.on_job(JobEvent::ToolFailed("no space left on the disk".to_string()));
+        assert!(screen(&app, 100, 30).contains("no space left on the disk"));
     }
 
     #[test]

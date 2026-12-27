@@ -1,5 +1,8 @@
 use std::env;
 use std::path::PathBuf;
+use std::sync::Arc;
+
+use crate::worker::Worker;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TranscribeMode {
@@ -30,6 +33,8 @@ pub struct TranscribeConfig {
     pub local_model: String,
     /// Where the local transcription tool gets installed.
     pub tools_dir: PathBuf,
+    /// The running local transcription tool, shared by the copies of this configuration.
+    pub worker: Arc<Worker>,
 }
 
 impl TranscribeConfig {
@@ -125,7 +130,7 @@ pub fn load_config(overrides: ConfigOverrides) -> AppConfig {
         .or_else(|| env_non_empty("LOCAL_WHISPER_MODEL"))
         .unwrap_or_else(|| "small".to_string());
 
-    let tools_dir = data_dir.join("whisper-env");
+    let tools_dir = data_dir.join("whisper");
     let session_db_path = data_dir.join("session.sqlite");
     let store_db_path = data_dir.join("store.sqlite");
 
@@ -141,6 +146,7 @@ pub fn load_config(overrides: ConfigOverrides) -> AppConfig {
             language,
             local_model,
             tools_dir,
+            worker: Arc::default(),
         },
     }
 }

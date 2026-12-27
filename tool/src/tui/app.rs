@@ -188,6 +188,30 @@ pub struct Progress {
     pub chat_name: String,
     pub step: String,
     pub count: Option<(usize, usize)>,
+    /// What `count` counts, when it is not files.
+    pub unit: &'static str,
+    /// Where a download comes from.
+    pub source: Option<String>,
+    /// When this step began and how far it was then.
+    began: Option<(Instant, usize)>,
+}
+
+impl Progress {
+    fn advance(&mut self, step: &str, done: usize, total: usize) {
+        if self.step != step || self.began.is_none() {
+            self.began = Some((Instant::now(), done));
+        }
+        self.step = step.to_string();
+        self.count = Some((done, total));
+    }
+
+    /// Only once there is enough to tell.
+    pub fn time_left(&self) -> Option<Duration> {
+        let ((since, first), (done, total)) = (self.began?, self.count?);
+        let (elapsed, advanced) = (since.elapsed(), done.checked_sub(first)?);
+        (elapsed > Duration::from_secs(8) && advanced > 0 && done < total)
+            .then(|| elapsed.mul_f64((total - done) as f64 / advanced as f64))
+    }
 }
 
 pub struct App {
@@ -238,7 +262,7 @@ impl App {
             choices: Choices::new(config),
             row: 0,
             accept_tool: true,
-            missing: Missing::Tool,
+            missing: Missing::Tool { gpu: false },
             so_far: None,
             known_errors: HashMap::new(),
             done_button: 0,
@@ -378,12 +402,23 @@ impl App {
                     Progress { chat_index: index, chat_name: name, ..Progress::default() };
             }
             JobEvent::Step(step) => {
-                self.progress.step = step;
-                self.progress.count = None;
+                self.progress = Progress {
+                    chat_index: self.progress.chat_index,
+                    chat_name: std::mem::take(&mut self.progress.chat_name),
+                    step,
+                    ..Progress::default()
+                };
             }
             JobEvent::Progress { label, done, total } => {
-                self.progress.step = label.to_string();
-                self.progress.count = Some((done, total));
+                self.progress.unit = "";
+                self.progress.source = None;
+                self.progress.advance(label, done, total);
+            }
+            JobEvent::Download(download) => {
+                self.progress.unit = " MB";
+                self.progress.source = Some(download.source);
+                let (done, total) = (download.done_mb as usize, download.total_mb as usize);
+                self.progress.advance(&download.label, done, total);
             }
             JobEvent::Finished(summary) => {
                 self.summary = summary;

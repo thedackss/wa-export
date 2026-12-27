@@ -10,6 +10,7 @@ mod transcribe;
 mod tui;
 mod types;
 mod whatsapp;
+mod worker;
 
 use std::fmt;
 use std::fs;
@@ -777,7 +778,8 @@ mod tests {
             model: "large-v3-turbo".to_string(),
             language: None,
             local_model: "base".to_string(),
-            tools_dir: tmp.path().join("whisper-env"),
+            tools_dir: tmp.path().join("whisper"),
+            worker: Arc::default(),
         };
 
         let first = transcribe_media_file(&http, &mp3, MessageKind::Audio, &cfg, Some(&store))

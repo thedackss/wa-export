@@ -9,7 +9,7 @@ use crate::exporters::{ExportOptions, Failures, build_export_folder_name, run_ch
 use crate::media::download_chat_media;
 use crate::phone::PhoneEvent;
 use crate::recover::MissingFiles;
-use crate::setup::{self, Missing};
+use crate::setup::{self, Download, Missing};
 use crate::store::WaStore;
 use crate::transcribe::needs_transcription;
 use crate::types::ChatSummary;
@@ -39,6 +39,7 @@ pub enum JobEvent {
     /// A step without a known length.
     Step(String),
     Progress { label: &'static str, done: usize, total: usize },
+    Download(Download),
     Finished(Summary),
     Phone(PhoneEvent),
     /// Files found in the folder the user typed, or why it could not be searched.
@@ -125,8 +126,8 @@ pub async fn run(mut request: JobRequest, send: impl Fn(JobEvent) + Clone + Send
     let transcribe = &request.config.transcribe;
     if request.include_media && transcribe.effective_engine() == TranscribeMode::Local {
         if request.install_tool {
-            let step = |s: &str| send(JobEvent::Step(s.to_string()));
-            if let Err(e) = setup::install(transcribe, step).await {
+            let report = |download| send(JobEvent::Download(download));
+            if let Err(e) = setup::install(transcribe, report).await {
                 return send(JobEvent::ToolFailed(format!("{e:#}")));
             }
         } else {
@@ -140,6 +141,8 @@ pub async fn run(mut request: JobRequest, send: impl Fn(JobEvent) + Clone + Send
     }
 
     export(&request, &send, &mut summary).await;
+    // The speech model takes a lot of memory
+    request.config.transcribe.worker.stop().await;
     if request.include_media {
         summary.missing =
             MissingFiles::of_chats(&request.store, &request.config.out_dir, &request.chats)
@@ -217,8 +220,18 @@ async fn export(
             &request.config,
             request.session.as_ref(),
             &options,
-            move |done, total| on_media(JobEvent::Progress { label: "Downloading files", done, total }),
-            move |done, total, _| on_transcript(JobEvent::Progress { label: "Transcribing", done, total }),
+            move |done, total| on_media(JobEvent::Progress { label: "Downloading files that are not here yet", done, total }),
+            {
+                let worker = Arc::clone(&request.config.transcribe.worker);
+                move |done, total, _| {
+                    let label = match (worker.uses_graphics_card(), done) {
+                        (_, 0) => "Starting to transcribe",
+                        (true, _) => "Transcribing with your graphics card",
+                        (false, _) => "Transcribing",
+                    };
+                    on_transcript(JobEvent::Progress { label, done, total });
+                }
+            },
         )
         .await;
 

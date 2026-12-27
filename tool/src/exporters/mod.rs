@@ -173,6 +173,7 @@ where
             let on_tr = Arc::new(on_transcribe_progress);
             let done_ctr = Arc::new(AtomicUsize::new(0));
 
+            on_tr(0, total, "");
             let mut tasks = JoinSet::new();
             for (msg_id, kind, abs_path, fname) in targets {
                 let sem = Arc::clone(&sem);
