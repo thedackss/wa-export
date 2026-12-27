@@ -50,6 +50,8 @@ pub enum Missing {
     Tool {
         /// There is an NVIDIA graphics card, which needs its own libraries.
         gpu: bool,
+        /// The speech model is not here yet either.
+        model: bool,
     },
     /// Only the speech model of the chosen quality.
     Model,
@@ -68,6 +70,50 @@ pub struct Download {
 pub fn tool_python(tools_dir: &Path) -> PathBuf {
     let env = tools_dir.join("env");
     if cfg!(windows) { env.join("Scripts").join("python.exe") } else { env.join("bin").join("python") }
+}
+
+/// The environment has the full path of its Python written in it, so it stops working when
+/// the folder is moved. Writes the new one, if the Python came along.
+pub fn repair_if_moved(tools_dir: &Path) -> Option<()> {
+    let config = tools_dir.join("env").join("pyvenv.cfg");
+    let text = fs::read_to_string(&config).ok()?;
+    let old = text.lines().find_map(|line| line.strip_prefix("home")?.trim().strip_prefix('='))?.trim();
+    if Path::new(old).is_dir() {
+        return None;
+    }
+    // From the old path, only what is inside our own folder: cpython-3.12.../bin
+    let parts: Vec<&str> = old.split(['/', '\\']).collect();
+    let first = parts.iter().position(|part| part.starts_with("cpython-"))?;
+    let pythons = std::path::absolute(tools_dir).ok()?.join("python");
+    let inside = |version: &Path| parts[first + 1..].iter().fold(version.to_path_buf(), |p, part| p.join(part));
+    let same = inside(&pythons.join(parts[first]));
+    let new = if same.is_dir() {
+        same
+    } else {
+        // It can be a shortcut to the exact version that did not survive the move
+        let name = parts[first].splitn(3, '-').nth(1)?;
+        fs::read_dir(&pythons)
+            .ok()?
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with(&format!("cpython-{name}")))
+            .map(|entry| inside(&entry.path()))
+            .find(|path| path.is_dir())?
+    };
+    fs::write(&config, text.replace(old, new.to_str()?)).ok()?;
+
+    #[cfg(unix)]
+    for entry in fs::read_dir(tools_dir.join("env").join("bin")).ok()?.flatten() {
+        let link = entry.path();
+        if let Ok(target) = fs::read_link(&link)
+            && target.is_absolute()
+            && !target.exists()
+            && let Some(name) = target.file_name()
+        {
+            fs::remove_file(&link).ok()?;
+            std::os::unix::fs::symlink(new.join(name), &link).ok()?;
+        }
+    }
+    Some(())
 }
 
 fn model_dir(cfg: &TranscribeConfig) -> PathBuf {
@@ -123,14 +169,17 @@ pub fn model_mb(model: &str) -> u64 {
 /// What has to be downloaded and where it comes from, to tell the user before starting.
 pub fn downloads(missing: Missing, model: &str) -> Vec<(String, u64, String)> {
     let mut list = Vec::new();
-    if let Missing::Tool { gpu } = missing {
+    if let Missing::Tool { gpu, .. } = missing {
         list.push((tr!("Transcription tool", "Herramienta de transcripción").to_string(), TOOL_MB, PACKAGES_FROM.to_string()));
         if gpu {
             let name = tr!("To use your NVIDIA graphics card", "Para tu tarjeta gráfica NVIDIA").to_string();
             list.push((name, GPU_MB, GPU_PACKAGES_FROM.to_string()));
         }
     }
-    list.push((tr!("Speech model", "Modelo de voz").to_string(), model_mb(model), model_page(model)));
+    if !matches!(missing, Missing::Tool { model: false, .. }) {
+        let name = tr!("Speech model", "Modelo de voz").to_string();
+        list.push((name, model_mb(model), model_page(model)));
+    }
     list
 }
 
@@ -143,7 +192,10 @@ pub async fn missing(cfg: &TranscribeConfig) -> Option<Missing> {
         Some(python) if model_mark(cfg).exists() || hub_has_model(&python, cfg).await => None,
         Some(_) => Some(Missing::Model),
         None if command_exists("whisper").await => None,
-        None => Some(Missing::Tool { gpu: has_nvidia_card().await }),
+        None => Some(Missing::Tool {
+            gpu: has_nvidia_card().await,
+            model: !model_mark(cfg).exists(),
+        }),
     }
 }
 
@@ -502,9 +554,33 @@ mod tests {
     fn announces_only_what_is_missing() {
         let total = |missing| downloads(missing, "medium").iter().map(|d| d.1).sum::<u64>();
         assert_eq!(total(Missing::Model), 1530);
-        assert_eq!(total(Missing::Tool { gpu: false }), 1530 + TOOL_MB);
-        assert_eq!(total(Missing::Tool { gpu: true }), 1530 + TOOL_MB + GPU_MB);
+        assert_eq!(total(Missing::Tool { gpu: false, model: true }), 1530 + TOOL_MB);
+        assert_eq!(total(Missing::Tool { gpu: true, model: true }), 1530 + TOOL_MB + GPU_MB);
+        assert_eq!(total(Missing::Tool { gpu: true, model: false }), TOOL_MB + GPU_MB);
         let sources = downloads(Missing::Model, "medium");
         assert_eq!(sources[0].2, "https://huggingface.co/Systran/faster-whisper-medium");
+    }
+
+    #[test]
+    fn follows_its_python_when_the_folder_is_moved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let tools = tmp.path().join("whisper");
+        let version = "cpython-3.12.11-windows-x86_64-none";
+        fs::create_dir_all(tools.join("env").join("bin")).unwrap();
+        fs::create_dir_all(tools.join("python").join(version)).unwrap();
+        let config = tools.join("env").join("pyvenv.cfg");
+        let write = |home: &str| fs::write(&config, format!("home = {home}\nversion_info = 3.12.11\n"));
+
+        let new = tools.join("python").join(version);
+        for old in [version, "cpython-3.12-windows-x86_64-none"] {
+            write(&format!("S:\\Downloads\\data\\whisper\\python\\{old}")).unwrap();
+            assert!(repair_if_moved(&tools).is_some(), "{old}");
+            let text = fs::read_to_string(&config).unwrap();
+            assert_eq!(text, format!("home = {}\nversion_info = 3.12.11\n", new.display()));
+        }
+        // Nothing to do when it is where it says, or when Python is not there
+        assert!(repair_if_moved(&tools).is_none());
+        write("S:\\whisper\\python\\cpython-3.9.1-windows-x86_64-none").unwrap();
+        assert!(repair_if_moved(&tools).is_none());
     }
 }

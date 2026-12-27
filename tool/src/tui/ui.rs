@@ -724,7 +724,7 @@ mod tests {
         app.choices.model = 0;
         let shown = screen(&app, 100, 30);
         assert!(shown.contains("transcription tool?") && shown.contains("https://pypi.org"));
-        app.missing = Missing::Tool { gpu: true };
+        app.missing = Missing::Tool { gpu: true, model: true };
         let shown = screen(&app, 80, 24);
         assert!(shown.contains("NVIDIA") && shown.contains("[ Download ]"));
         app.missing = Missing::Model;
@@ -766,7 +766,7 @@ mod tests {
         for text in ["Pasar audios a texto", "En esta computadora", "Equilibrada (small)", "[ Empezar ]", "Esc volver"] {
             assert!(options.contains(text), "{text}\n{options}");
         }
-        app.missing = Missing::Tool { gpu: true };
+        app.missing = Missing::Tool { gpu: true, model: true };
         app.screen = Screen::ConfirmTool;
         let tool = screen(&app, 80, 24);
         for text in ["¿Descargar la herramienta", "tarjeta gráfica NVIDIA", "[ Descargar ]", "[ Ahora no ]"] {

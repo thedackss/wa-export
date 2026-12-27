@@ -266,7 +266,7 @@ impl App {
             choices: Choices::new(config),
             row: 0,
             accept_tool: true,
-            missing: Missing::Tool { gpu: false },
+            missing: Missing::Tool { gpu: false, model: true },
             so_far: None,
             known_errors: HashMap::new(),
             done_button: 0,

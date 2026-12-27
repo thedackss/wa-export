@@ -197,6 +197,7 @@ pub async fn transcribe_via_api(
 
 /// The environment set up by this program first, then whatever is on PATH.
 pub async fn find_python_with_faster_whisper(tools_dir: &Path) -> Option<PathBuf> {
+    crate::setup::repair_if_moved(tools_dir);
     for py in [
         crate::setup::tool_python(tools_dir),
         PathBuf::from("python3"),
