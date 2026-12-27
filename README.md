@@ -41,8 +41,11 @@ The first build takes a few minutes. This opens the interactive app. The first t
 | Enter | Open the export options of the selected chat, or press the highlighted button |
 | Left, Right | Change the selected option |
 | Ctrl+R | Sync again, or reconnect |
+| Ctrl+L | Switch between English and Spanish |
 | Esc | Go back, clear the search, cancel an export, or quit |
 | Ctrl+C | Quit |
+
+The app is in English and Spanish and starts in the language of your computer. The exported chats and the page for the phone use the same one. Commands and `--help` are in English.
 
 Before exporting it asks whether to:
 

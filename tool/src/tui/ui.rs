@@ -11,6 +11,7 @@ use ratatui::widgets::{Block, Clear, Gauge, Padding, Paragraph, Row as TableRow,
 use super::app::{App, Connection, DoneButton, OLDER, Row, Screen};
 use crate::config::TranscribeMode;
 use crate::format_short_date;
+use crate::lang::{lang, Lang, reason, tr, trf};
 use crate::setup::{Missing, downloads};
 use crate::types::ChatSummary;
 
@@ -57,20 +58,20 @@ pub fn draw(frame: &mut Frame, app: &App) {
 
 fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
     let status = match &app.connection {
-        Connection::Offline => dim("Offline"),
-        Connection::Connecting if app.qr.is_some() => dim("Not linked"),
-        Connection::Connecting => Span::raw(format!("{} Connecting", spinner(app))).yellow(),
-        Connection::Syncing(0) => Span::raw(format!("{} Connected, syncing", spinner(app))).yellow(),
+        Connection::Offline => dim(tr!("Offline", "Sin conexión")),
+        Connection::Connecting if app.qr.is_some() => dim(tr!("Not linked", "Sin vincular")),
+        Connection::Connecting => Span::raw(trf!("{} Connecting", "{} Conectando", spinner(app))).yellow(),
+        Connection::Syncing(0) => Span::raw(trf!("{} Connected, syncing", "{} Conectado, sincronizando", spinner(app))).yellow(),
         Connection::Syncing(n) => {
-            Span::raw(format!("{} Receiving messages: {n}", spinner(app))).yellow()
+            Span::raw(trf!("{} Receiving messages: {n}", "{} Recibiendo mensajes: {n}", spinner(app))).yellow()
         }
-        Connection::Online => Span::raw("Connected").fg(ACCENT),
-        Connection::Failed(_) => Span::raw("Not connected").red(),
+        Connection::Online => Span::raw(tr!("Connected", "Conectado")).fg(ACCENT),
+        Connection::Failed(_) => Span::raw(tr!("Not connected", "Sin conexión con WhatsApp")).red(),
     };
     // A letter that looks like the zar logo: the emoji has a different width in each terminal
     let title = Line::from(vec![
         Span::raw(" wa-export").bold().fg(ACCENT),
-        dim("  by "),
+        dim(tr!("  by ", "  por ")),
         Span::raw("\u{3df} ").yellow(),
         dim("zar.software"),
     ]);
@@ -87,48 +88,60 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
     };
     let notice = app.notice.clone().filter(|_| app.screen != Screen::Options);
     if let Some(text) = notice.or(failure) {
-        frame.render_widget(Line::from(format!(" {text}")).yellow(), message);
+        frame.render_widget(Line::from(format!(" {}", reason(&text))).yellow(), message);
     }
 
     let failed = matches!(app.connection, Connection::Failed(_));
     let hints: Vec<(&str, &str)> = match app.screen {
         Screen::Link => {
-            let mut hints = if failed { vec![("Enter", "get a new code")] } else { vec![] };
-            hints.push(("Esc", if app.total_chats() > 0 { "back" } else { "quit" }));
+            let mut hints = if failed { vec![("Enter", tr!("get a new code", "pedir otro código"))] } else { vec![] };
+            hints.push(("Esc", if app.total_chats() > 0 { tr!("back", "volver") } else { tr!("quit", "salir") }));
             hints
         }
         Screen::Chats => {
-            let mut hints = vec![("Up/Down", "move"), ("Enter", "export"), ("Type", "search")];
+            let mut hints = vec![(tr!("Up/Down", "Flechas"), tr!("move", "mover")), ("Enter", tr!("export", "exportar")), (tr!("Type", "Escribe"), tr!("search", "buscar"))];
             if failed {
-                hints.push(("Ctrl+R", "reconnect"));
+                hints.push(("Ctrl+R", tr!("reconnect", "reconectar")));
             } else if app.connection == Connection::Online {
-                hints.push(("Ctrl+R", "sync"));
+                hints.push(("Ctrl+R", tr!("sync", "sincronizar")));
             }
-            hints.push(("Esc", if app.search.is_empty() { "quit" } else { "clear" }));
+            hints.push(("Esc", if app.search.is_empty() { tr!("quit", "salir") } else { tr!("clear", "borrar") }));
+            // The name of the other language, in that language
+            hints.push(("Ctrl+L", if lang() == Lang::En { "Espa\u{f1}ol" } else { "Engl\u{69}sh" }));
             hints
         }
         Screen::Options => vec![
-            ("Up/Down", "move"),
-            ("Left/Right", "change"),
-            ("Enter", if app.row < app.choices.rows().len() { "next" } else { "start export" }),
-            ("Esc", "back"),
+            (tr!("Up/Down", "Flechas"), tr!("move", "mover")),
+            (tr!("Left/Right", "Izq/Der"), tr!("change", "cambiar")),
+            ("Enter", if app.row < app.choices.rows().len() { tr!("next", "seguir") } else { tr!("start export", "empezar") }),
+            ("Esc", tr!("back", "volver")),
         ],
-        Screen::ConfirmTool => vec![("Left/Right", "choose"), ("Enter", "accept"), ("Esc", "back")],
-        Screen::Running => vec![("Esc", "cancel")],
+        Screen::ConfirmTool => vec![(tr!("Left/Right", "Izq/Der"), tr!("choose", "elegir")), ("Enter", tr!("accept", "aceptar")), ("Esc", tr!("back", "volver"))],
+        Screen::Running => vec![("Esc", tr!("cancel", "cancelar"))],
         Screen::Done if app.done_buttons().len() > 1 => {
-            vec![("Left/Right", "choose"), ("Enter", "accept"), ("Esc", "back to chats")]
+            vec![(tr!("Left/Right", "Izq/Der"), tr!("choose", "elegir")), ("Enter", tr!("accept", "aceptar")), ("Esc", tr!("back to chats", "volver a los chats"))]
         }
-        Screen::Done => vec![("Enter", "back to chats"), ("Ctrl+C", "quit")],
-        Screen::Phone if app.phone.recovered > 0 => vec![("Enter", "finish the export")],
+        Screen::Done => vec![("Enter", tr!("back to chats", "volver a los chats")), ("Ctrl+C", tr!("quit", "salir"))],
+        Screen::Phone if app.phone.recovered > 0 => vec![("Enter", tr!("finish the export", "terminar la exportación"))],
         Screen::Phone if app.phone.addresses > 1 && !app.phone.opened => {
-            vec![("Left/Right", "other address"), ("Esc", "back")]
+            vec![(tr!("Left/Right", "Izq/Der"), tr!("other address", "otra dirección")), ("Esc", tr!("back", "volver"))]
         }
-        Screen::Phone => vec![("Esc", "back")],
-        Screen::Folder => vec![("Enter", "search"), ("Ctrl+U", "clear"), ("Esc", "back")],
+        Screen::Phone => vec![("Esc", tr!("back", "volver"))],
+        Screen::Folder => vec![("Enter", tr!("search", "buscar")), ("Ctrl+U", tr!("clear", "borrar")), ("Esc", tr!("back", "volver"))],
     };
+    // Closer together when they would not fit
+    let letters: usize = hints.iter().map(|(k, w)| k.chars().count() + w.chars().count() + 1).sum();
+    let gap = if letters + hints.len() * 3 < area.width as usize { "   " } else { "  " };
     let mut spans = vec![Span::raw(" ")];
+    let mut used = 1;
     for (key, what) in hints {
-        spans.extend([Span::raw(key).bold(), dim(format!(" {what}   "))]);
+        // Whole or not at all: the most useful ones come first
+        used += key.chars().count() + 1 + what.chars().count();
+        if used > area.width as usize {
+            break;
+        }
+        used += gap.len();
+        spans.extend([Span::raw(key).bold(), dim(format!(" {what}{gap}"))]);
     }
     frame.render_widget(Line::from(spans), keys);
 }
@@ -136,12 +149,12 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
 fn draw_link(frame: &mut Frame, app: &App, area: Rect) {
     let mut lines = Vec::new();
     if let Some(error) = &app.link_error {
-        lines.extend([Line::from(error.clone()).yellow(), Line::default()]);
+        lines.extend([Line::from(reason(error)).yellow(), Line::default()]);
     }
     let Some(code) = &app.qr else {
         lines.push(match app.connection {
-            Connection::Failed(_) => Line::from(button("Get a new QR code", true)),
-            _ => Line::from(format!("{} Getting a QR code", spinner(app))),
+            Connection::Failed(_) => Line::from(button(tr!("Get a new QR code", "Pedir otro código QR"), true)),
+            _ => Line::from(trf!("{} Getting a QR code", "{} Pidiendo un código QR", spinner(app))),
         });
         frame.render_widget(Paragraph::new(lines).centered().wrap(Wrap { trim: true }), area);
         return;
@@ -149,9 +162,9 @@ fn draw_link(frame: &mut Frame, app: &App, area: Rect) {
 
     // Said before linking, which is when it matters
     lines.push(Line::from(dim(
-        "Not affiliated with WhatsApp, whose terms do not allow unofficial apps.",
+        tr!("Not affiliated with WhatsApp, whose terms do not allow unofficial apps.", "Sin relación con WhatsApp, cuyos términos no permiten apps no oficiales."),
     )));
-    lines.push(Line::from("On your phone: WhatsApp > Linked devices > Link a device"));
+    lines.push(Line::from(tr!("On your phone: WhatsApp > Linked devices > Link a device", "En tu teléfono: WhatsApp > Dispositivos vinculados > Vincular dispositivo")));
     draw_code(frame, area, lines, code);
 }
 
@@ -163,9 +176,8 @@ fn draw_code(frame: &mut Frame, area: Rect, mut lines: Vec<Line>, code: &str) {
     if area.width < width || area.height < height + text_height {
         lines.extend([
             Line::default(),
-            Line::from("The QR code does not fit: make this window bigger or the text smaller.").yellow(),
-            Line::from(dim(format!(
-                "It needs {width} x {}, and this window is {} x {}.",
+            Line::from(tr!("The QR code does not fit: make this window bigger or the text smaller.", "El código QR no cabe: agranda esta ventana o achica el texto.")).yellow(),
+            Line::from(dim(trf!("It needs {width} x {}, and this window is {} x {}.", "Necesita {width} x {}, y esta ventana mide {} x {}.",
                 height + text_height + 4,
                 frame.area().width,
                 frame.area().height
@@ -187,14 +199,14 @@ fn draw_phone(frame: &mut Frame, app: &App, area: Rect) {
     let phone = &app.phone;
     if let Some(code) = phone.qr.as_deref().filter(|_| !phone.opened && phone.error.is_none()) {
         let lines = vec![
-            Line::from("Scan this with your phone's camera (Android only)").bold(),
-            Line::from("It has to be in the same network as this computer."),
+            Line::from(tr!("Scan this with your phone's camera (Android only)", "Escanéalo con la cámara de tu teléfono (solo Android)")).bold(),
+            Line::from(tr!("It has to be in the same network as this computer.", "Tiene que estar en la misma red que esta computadora.")),
             if phone.addresses > 1 {
-                let which = format!("Address {} of {}", phone.address + 1, phone.addresses);
+                let which = trf!("Address {} of {}", "Dirección {} de {}", phone.address + 1, phone.addresses);
                 Line::from(vec![
-                    Span::raw(format!("{which}. If it does not open, press ")),
-                    Span::raw("Right").bold(),
-                    Span::raw(" to try another."),
+                    Span::raw(trf!("{which}. If it does not open, press ", "{which}. Si no abre, presiona ")),
+                    Span::raw(tr!("Right", "Derecha")).bold(),
+                    Span::raw(tr!(" to try another.", " para probar otra.")),
                 ])
             } else {
                 Line::default()
@@ -205,29 +217,29 @@ fn draw_phone(frame: &mut Frame, app: &App, area: Rect) {
         return draw_code(frame, area, lines, code);
     }
 
-    let recovered = format!("{} of {} files recovered", phone.recovered, phone.total);
+    let recovered = trf!("{} of {} files recovered", "{} de {} archivos recuperados", phone.recovered, phone.total);
     let (title, text, button) = if let Some(error) = &phone.error {
-        ("Cannot receive files", vec![Line::from(error.clone()).yellow()], "Back")
+        (tr!("Cannot receive files", "No se pueden recibir archivos"), vec![Line::from(reason(error)).yellow()], tr!("Back", "Volver"))
     } else if let Some(checked) = phone.checked {
-        let checked = Line::from(format!("Your phone checked {}.", plural(checked, "file", "files")));
+        let checked = Line::from(trf!("Your phone checked {}.", "Tu teléfono revisó {}.", plural(checked, tr!("file", "archivo"), tr!("files", "archivos"))));
         if phone.recovered > 0 {
-            let more = Line::from(dim("You can still choose another folder on your phone."));
-            ("Your phone is done", vec![Line::from(recovered).bold(), checked, more], "Finish the export")
+            let more = Line::from(dim(tr!("You can still choose another folder on your phone.", "Todavía puedes elegir otra carpeta en tu teléfono.")));
+            (tr!("Your phone is done", "Tu teléfono terminó"), vec![Line::from(recovered).bold(), checked, more], tr!("Finish the export", "Terminar la exportación"))
         } else {
-            let hint = "It may no longer have them. You can try another folder on your phone.";
-            ("No missing files there", vec![checked, Line::from(hint)], "Back")
+            let hint = tr!("It may no longer have them. You can try another folder on your phone.", "Quizá ya no los tiene. Puedes probar otra carpeta en tu teléfono.");
+            (tr!("No missing files there", "Ahí no hay archivos faltantes"), vec![checked, Line::from(hint)], tr!("Back", "Volver"))
         }
     } else if let Some((done, total)) = phone.sending {
-        let sending = format!("{} Receiving {done} of {total}", spinner(app));
-        ("Receiving files", vec![Line::from(sending), Line::from(recovered)], "Esc: stop")
+        let sending = trf!("{} Receiving {done} of {total}", "{} Recibiendo {done} de {total}", spinner(app));
+        (tr!("Receiving files", "Recibiendo archivos"), vec![Line::from(sending), Line::from(recovered)], tr!("Esc: stop", "Esc: detener"))
     } else if let Some((done, total)) = phone.checking {
-        let checking = format!("{} Your phone checked {done} of {total} files", spinner(app));
-        ("Looking for the missing files", vec![Line::from(checking), Line::from(recovered)], "Esc: stop")
+        let checking = trf!("{} Your phone checked {done} of {total} files", "{} Tu teléfono revisó {done} de {total} archivos", spinner(app));
+        (tr!("Looking for the missing files", "Buscando los archivos faltantes"), vec![Line::from(checking), Line::from(recovered)], tr!("Esc: stop", "Esc: detener"))
     } else if phone.opened {
-        let waiting = format!("{} Follow the steps on your phone", spinner(app));
-        ("Your phone is connected", vec![Line::from(waiting)], "Esc: back")
+        let waiting = trf!("{} Follow the steps on your phone", "{} Sigue los pasos en tu teléfono", spinner(app));
+        (tr!("Your phone is connected", "Tu teléfono está conectado"), vec![Line::from(waiting)], tr!("Esc: back", "Esc: volver"))
     } else {
-        ("Get missing files from your phone", vec![Line::from("Preparing")], "Esc: back")
+        (tr!("Get missing files from your phone", "Traer archivos faltantes de tu teléfono"), vec![Line::from(tr!("Preparing", "Preparando"))], tr!("Esc: back", "Esc: volver"))
     };
     let focused = !button.starts_with("Esc");
     let inner = popup(frame, area, title.to_string(), 4, &[(button, focused)]);
@@ -236,19 +248,19 @@ fn draw_phone(frame: &mut Frame, app: &App, area: Rect) {
 
 fn draw_folder(frame: &mut Frame, app: &App, area: Rect) {
     let status = if app.searching {
-        Line::from(format!("{} Searching", spinner(app)))
+        Line::from(trf!("{} Searching", "{} Buscando", spinner(app)))
     } else {
-        Line::from(dim("For example, a copy of the WhatsApp/Media folder of your phone."))
+        Line::from(dim(tr!("For example, a copy of the WhatsApp/Media folder of your phone.", "Por ejemplo, una copia de la carpeta WhatsApp/Media de tu teléfono.")))
     };
     let lines = vec![
-        Line::from("Folder on this computer. It is only read, file names do not matter."),
+        Line::from(tr!("Folder on this computer. It is only read, file names do not matter.", "Carpeta en esta computadora. Solo se lee, y no importan los nombres.")),
         Line::default(),
         Line::from(vec![Span::raw("> ").fg(ACCENT), Span::raw(format!("{}_", app.folder)).bold()]),
         Line::default(),
         status,
     ];
-    let button = if app.searching { ("Esc: stop", false) } else { ("Search", true) };
-    let inner = popup(frame, area, "Look for missing files in a folder".to_string(), 5, &[button]);
+    let button = if app.searching { (tr!("Esc: stop", "Esc: detener"), false) } else { (tr!("Search", "Buscar"), true) };
+    let inner = popup(frame, area, tr!("Look for missing files in a folder", "Buscar archivos faltantes en una carpeta").to_string(), 5, &[button]);
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), inner);
 }
 
@@ -271,20 +283,20 @@ fn draw_chats(frame: &mut Frame, app: &App, area: Rect) {
     let visible = app.visible();
     frame.render_widget(
         if app.search.is_empty() {
-            Line::from(vec![Span::raw("Search: ").bold(), dim("type a name or number")])
+            Line::from(vec![Span::raw(tr!("Search: ", "Buscar: ")).bold(), dim(tr!("type a name or number", "escribe un nombre o número"))])
         } else {
-            Line::from(vec![Span::raw("Search: ").bold(), Span::raw(format!("{}_", app.search))])
+            Line::from(vec![Span::raw(tr!("Search: ", "Buscar: ")).bold(), Span::raw(format!("{}_", app.search))])
         },
         search,
     );
 
     if visible.is_empty() {
         let text = if app.total_chats() > 0 {
-            "No chat matches."
+            tr!("No chat matches.", "Ningún chat coincide.")
         } else if app.connection == Connection::Offline {
-            "No saved chats. Run without --offline to link your WhatsApp."
+            tr!("No saved chats. Run without --offline to link your WhatsApp.", "No hay chats guardados. Ábrela sin --offline para vincular tu WhatsApp.")
         } else {
-            "No chats yet. They appear here as WhatsApp sends them."
+            tr!("No chats yet. They appear here as WhatsApp sends them.", "Todavía no hay chats. Aparecen aquí conforme WhatsApp los envía.")
         };
         frame.render_widget(Line::from(dim(text)), list);
         return;
@@ -298,7 +310,7 @@ fn draw_chats(frame: &mut Frame, app: &App, area: Rect) {
             if i > 0 {
                 rows.push(TableRow::default());
             }
-            let title = format!("ARCHIVED ({archived})");
+            let title = trf!("ARCHIVED ({archived})", "ARCHIVADOS ({archived})");
             rows.push(TableRow::new([String::new(), String::new(), String::new(), title]).dark_gray());
         }
         if i == app.selected {
@@ -313,7 +325,7 @@ fn draw_chats(frame: &mut Frame, app: &App, area: Rect) {
         Constraint::Length(16),
         Constraint::Min(10),
     ];
-    let header = TableRow::new(["LAST MESSAGE", "MESSAGES", "FILES", "PHONE", "NAME"]).dark_gray();
+    let header = TableRow::new([tr!("LAST MESSAGE", "ÚLTIMO MSJ"), tr!("MESSAGES", "MENSAJES"), tr!("FILES", "ARCH."), tr!("PHONE", "TELÉFONO"), tr!("NAME", "NOMBRE")]).dark_gray();
     // The table scrolls just enough to show the selection; the button is below all chats
     if app.selected >= visible.len() {
         *table.offset_mut() = rows.len().saturating_sub(list.height.saturating_sub(1) as usize);
@@ -328,9 +340,9 @@ fn draw_chats(frame: &mut Frame, app: &App, area: Rect) {
     );
 
     let label = match (visible.len(), app.search.is_empty()) {
-        (1, _) => "Export this chat".to_string(),
-        (n, true) => format!("Export all {n} chats"),
-        (n, false) => format!("Export these {n} chats"),
+        (1, _) => tr!("Export this chat", "Exportar este chat").to_string(),
+        (n, true) => trf!("Export all {n} chats", "Exportar los {n} chats"),
+        (n, false) => trf!("Export these {n} chats", "Exportar estos {n} chats"),
     };
     let [_, line] = Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(button_area);
     frame.render_widget(Line::from(button(&label, app.selected >= visible.len())), line);
@@ -389,18 +401,26 @@ fn popup(
     content
 }
 
+fn older_label(choice: usize) -> &'static str {
+    let (en, es, _) = OLDER[choice];
+    match lang() {
+        Lang::En => en,
+        Lang::Es => es,
+    }
+}
+
 fn quality_name(model: &str) -> &str {
     match model {
-        "base" => "Fast",
-        "small" => "Balanced",
-        "medium" => "Best",
+        "base" => tr!("Fast", "Rápida"),
+        "small" => tr!("Balanced", "Equilibrada"),
+        "medium" => tr!("Best", "La mejor"),
         other => other,
     }
 }
 
 fn target_title(app: &App) -> String {
     match app.target.as_slice() {
-        [chat] if chat.name_label() == "(no name)" => chat.phone_label().to_string(),
+        [chat] if !chat.has_name() => chat.phone_label().to_string(),
         [chat] => chat.name_label(),
         chats => format!("{} chats", chats.len()),
     }
@@ -411,31 +431,31 @@ fn draw_options(frame: &mut Frame, app: &App, area: Rect) {
     let mut lines = Vec::new();
     for (i, row) in choices.rows().into_iter().enumerate() {
         let (label, value) = match row {
-            Row::Older => ("Fetch older messages", OLDER[choices.older].0.to_string()),
-            Row::Media => ("Photos, audio and files", if choices.media { "Yes" } else { "No" }.into()),
+            Row::Older => (tr!("Fetch older messages", "Pedir mensajes viejos"), older_label(choices.older).to_string()),
+            Row::Media => (tr!("Photos, audio and files", "Fotos, audios y archivos"), if choices.media { tr!("Yes", "Sí") } else { "No" }.into()),
             Row::Transcribe => (
-                "Turn audio into text",
+                tr!("Turn audio into text", "Pasar audios a texto"),
                 match choices.engine() {
-                    TranscribeMode::Local => "On this computer".to_string(),
+                    TranscribeMode::Local => tr!("On this computer", "En esta computadora").to_string(),
                     TranscribeMode::Api => {
-                        format!("Server: {}", app.server.as_deref().unwrap_or("unknown"))
+                        trf!("Server: {}", "Servidor: {}", app.server.as_deref().unwrap_or(tr!("unknown", "desconocido")))
                     }
                     _ => "No".to_string(),
                 },
             ),
             Row::Quality => (
-                "Quality",
+                tr!("Quality", "Calidad"),
                 match (quality_name(choices.model()), choices.model()) {
                     (name, model) if name == model => model.to_string(),
                     (name, model) => format!("{name} ({model})"),
                 },
             ),
             Row::Language => (
-                "Audio language",
+                tr!("Audio language", "Idioma de los audios"),
                 match choices.languages[choices.language].as_deref() {
-                    None => "Detect".to_string(),
-                    Some("es") => "Spanish".to_string(),
-                    Some("en") => "English".to_string(),
+                    None => tr!("Detect", "Detectar").to_string(),
+                    Some("es") => tr!("Spanish", "Español").to_string(),
+                    Some("en") => tr!("English", "Inglés").to_string(),
                     Some(other) => other.to_string(),
                 },
             ),
@@ -452,29 +472,29 @@ fn draw_options(frame: &mut Frame, app: &App, area: Rect) {
     let rows = choices.rows();
     let hint = match rows.get(app.row) {
         _ if !app.is_connected() => {
-            "Not connected: only messages and files already saved will be exported."
+            tr!("Not connected: only messages and files already saved will be exported.", "Sin conexión: solo se exporta lo que ya está guardado.")
         }
-        None => "Press Enter to start.",
+        None => tr!("Press Enter to start.", "Presiona Enter para empezar."),
         Some(row) => match row {
-        Row::Older => "Asks your phone. Keep WhatsApp open on it. New messages are always included.",
-        Row::Media => "Files you already downloaded are not downloaded again.",
-        Row::Transcribe if choices.engine() == TranscribeMode::Api => "The audio is sent to that server.",
-        Row::Transcribe => "Voice notes, audio and videos. On this computer, nothing is sent out.",
-        Row::Quality => "Better quality takes longer and needs a bigger download the first time.",
-        Row::Language => "Choosing the language gives better results than detecting it.",
+        Row::Older => tr!("Asks your phone. Keep WhatsApp open on it. New messages are always included.", "Se los pide a tu teléfono: deja WhatsApp abierto ahí. Los nuevos siempre se incluyen."),
+        Row::Media => tr!("Files you already downloaded are not downloaded again.", "Los archivos que ya descargaste no se descargan otra vez."),
+        Row::Transcribe if choices.engine() == TranscribeMode::Api => tr!("The audio is sent to that server.", "Los audios se envían a ese servidor."),
+        Row::Transcribe => tr!("Voice notes, audio and videos. On this computer, nothing is sent out.", "Notas de voz, audios y videos. En esta computadora, nada sale de ella."),
+        Row::Quality => tr!("Better quality takes longer and needs a bigger download the first time.", "Con mejor calidad tarda más, y la primera descarga es más grande."),
+        Row::Language => tr!("Choosing the language gives better results than detecting it.", "Elegir el idioma da mejor resultado que detectarlo."),
         },
     };
     // Problems go here, where the person is looking
     lines.push(match &app.notice {
-        Some(notice) => Line::from(notice.clone()).yellow(),
+        Some(notice) => Line::from(reason(notice)).yellow(),
         None => Line::from(dim(hint)),
     });
-    let title = format!("Export {}", target_title(app));
+    let title = trf!("Export {}", "Exportar {}", target_title(app));
     let on_button = app.row >= rows.len();
     // A long problem takes several lines
     let width = area.width.min(POPUP_WIDTH).saturating_sub(6).max(1) as usize;
     let height = lines.iter().map(|l| l.width().div_ceil(width).max(1)).sum::<usize>() as u16;
-    let inner = popup(frame, area, title, height, &[("Start export", on_button)]);
+    let inner = popup(frame, area, title, height, &[(tr!("Start export", "Empezar"), on_button)]);
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
@@ -483,12 +503,12 @@ fn draw_confirm_tool(frame: &mut Frame, app: &App, area: Rect) {
     let quality = quality_name(model);
     let (title, reason) = match app.missing {
         Missing::Tool { .. } => (
-            "Download the transcription tool?".to_string(),
-            "Turning audio into text needs these downloads, only once:".to_string(),
+            tr!("Download the transcription tool?", "¿Descargar la herramienta de transcripción?").to_string(),
+            tr!("Turning audio into text needs these downloads, only once:", "Pasar audios a texto necesita estas descargas, una sola vez:").to_string(),
         ),
         Missing::Model => (
-            format!("Download the \"{quality}\" speech model?"),
-            format!("You have the tool, but \"{quality}\" quality uses its own speech model:"),
+            trf!("Download the \"{quality}\" speech model?", "¿Descargar el modelo de voz \"{quality}\"?"),
+            trf!("You have the tool, but \"{quality}\" quality uses its own speech model:", "Ya tienes la herramienta, pero la calidad \"{quality}\" usa su propio modelo de voz:"),
         ),
     };
     let list = downloads(app.missing, model);
@@ -496,22 +516,22 @@ fn draw_confirm_tool(frame: &mut Frame, app: &App, area: Rect) {
     for (name, size, source) in &list {
         lines.push(Line::from(vec![
             Span::raw(format!("{name:<34}")).bold(),
-            Span::raw(format!("about {}", megabytes(*size))),
+            Span::raw(trf!("about {}", "unos {}", megabytes(*size))),
         ]));
         lines.push(Line::from(dim(format!("  {source}"))));
     }
     lines.push(Line::default());
     if list.len() > 1 {
         let total = list.iter().map(|(_, size, _)| size).sum();
-        lines.push(Line::from(format!("It uses about {} of your disk.", megabytes(total))));
+        lines.push(Line::from(trf!("It uses about {} of your disk.", "Ocupa unos {} de tu disco.", megabytes(total))));
     }
-    lines.push(Line::from("After that it works without internet, and your audio stays on this computer."));
+    lines.push(Line::from(tr!("After that it works without internet, and your audio stays on this computer.", "Después funciona sin internet, y tus audios se quedan en esta computadora.")));
     let inner = popup(
         frame,
         area,
         title,
         lines.len() as u16,
-        &[("Download", app.accept_tool), ("Not now", !app.accept_tool)],
+        &[(tr!("Download", "Descargar"), app.accept_tool), (tr!("Not now", "Ahora no"), !app.accept_tool)],
     );
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
@@ -523,17 +543,17 @@ fn megabytes(mb: u64) -> String {
 /// Rounded, because it is an estimate.
 fn about(left: Duration) -> String {
     match left.as_secs() {
-        0..=59 => "less than a minute left".to_string(),
-        s @ 60..=5399 => format!("about {} min left", s.div_ceil(60)),
-        s => format!("about {:.0} hours left", s as f64 / 3600.0),
+        0..=59 => tr!("less than a minute left", "falta menos de un minuto").to_string(),
+        s @ 60..=5399 => trf!("about {} min left", "faltan unos {} min", s.div_ceil(60)),
+        s => trf!("about {:.0} hours left", "faltan unas {:.0} horas", s as f64 / 3600.0),
     }
 }
 
 fn draw_running(frame: &mut Frame, app: &App, area: Rect) {
     let progress = &app.progress;
-    // Names its key and is not focused: a second Enter on "Start export" must not cancel
-    let title = format!("Exporting {}", target_title(app));
-    let inner = popup(frame, area, title, 5, &[("Esc: cancel", false)]);
+    // Names its key and is not focused: a second Enter on tr!("Start export", "Empezar") must not cancel
+    let title = trf!("Exporting {}", "Exportando {}", target_title(app));
+    let inner = popup(frame, area, title, 5, &[(tr!("Esc: cancel", "Esc: cancelar"), false)]);
     let [chat, _, step, bar, below] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
@@ -543,27 +563,27 @@ fn draw_running(frame: &mut Frame, app: &App, area: Rect) {
     ])
     .areas(inner);
     if app.target.len() > 1 && !progress.chat_name.is_empty() {
-        let position = format!("Chat {} of {}: ", progress.chat_index + 1, app.target.len());
+        let position = trf!("Chat {} of {}: ", "Chat {} de {}: ", progress.chat_index + 1, app.target.len());
         frame.render_widget(
             Line::from(vec![Span::raw(position), Span::raw(progress.chat_name.clone()).bold()]),
             chat,
         );
     }
-    let label = if progress.step.is_empty() { "Starting" } else { &progress.step };
+    let label = if progress.step.is_empty() { tr!("Starting", "Empezando") } else { &progress.step };
     let left = progress.time_left().map(|left| format!("   {}", about(left))).unwrap_or_default();
     frame.render_widget(
         Line::from(vec![Span::raw(format!("{} {label}", spinner(app))), dim(left)]),
         step,
     );
     if let Some(source) = &progress.source {
-        frame.render_widget(Line::from(dim(format!("from {source}"))), below);
+        frame.render_widget(Line::from(dim(trf!("from {source}", "desde {source}"))), below);
     }
     if let Some((done, total)) = progress.count {
         frame.render_widget(
             Gauge::default()
                 .gauge_style(Style::new().fg(ACCENT).bg(Color::DarkGray))
                 .ratio(if total == 0 { 0.0 } else { (done as f64 / total as f64).min(1.0) })
-                .label(format!("{done} of {total}{}", progress.unit)),
+                .label(trf!("{done} of {total}{}", "{done} de {total}{}", progress.unit)),
             bar,
         );
     }
@@ -573,24 +593,24 @@ fn draw_done(frame: &mut Frame, app: &App, area: Rect) {
     let summary = &app.summary;
     let mut totals = vec![
         plural(summary.chats, "chat", "chats"),
-        plural(summary.messages, "message", "messages"),
-        plural(summary.media, "file", "files"),
+        plural(summary.messages, tr!("message", "mensaje"), tr!("messages", "mensajes")),
+        plural(summary.media, tr!("file", "archivo"), tr!("files", "archivos")),
     ];
     if summary.transcripts > 0 {
-        totals.push(plural(summary.transcripts, "transcript", "transcripts"));
+        totals.push(plural(summary.transcripts, tr!("transcript", "transcripción"), tr!("transcripts", "transcripciones")));
     }
     let mut lines = vec![Line::from(totals.join(", "))];
     lines.extend(summary.info.iter().map(|text| Line::from(text.clone())));
     lines.extend([
         Line::default(),
-        Line::from(dim(if app.target.len() == 1 { "Open in a browser:" } else { "Saved in:" })),
+        Line::from(dim(if app.target.len() == 1 { tr!("Open in a browser:", "Ábrelo en un navegador:") } else { tr!("Saved in:", "Guardado en:") })),
         Line::from(summary.path.display().to_string()).fg(ACCENT),
     ]);
     if !summary.notes.is_empty() {
         lines.push(Line::default());
-        lines.extend(summary.notes.iter().map(|n| Line::from(format!("- {n}")).yellow()));
+        lines.extend(summary.notes.iter().map(|n| Line::from(format!("- {}", reason(n))).yellow()));
     }
-    let title = if summary.chats == 0 { "Nothing was exported" } else { "Export finished" };
+    let title = if summary.chats == 0 { tr!("Nothing was exported", "No se exportó nada") } else { tr!("Export finished", "Exportación terminada") };
     let width = area.width.min(POPUP_WIDTH).saturating_sub(6).max(1) as usize;
     let height: usize = lines.iter().map(|l| l.width().div_ceil(width).max(1)).sum();
     let buttons: Vec<_> = app
@@ -599,9 +619,9 @@ fn draw_done(frame: &mut Frame, app: &App, area: Rect) {
         .enumerate()
         .map(|(i, button)| {
             let label = match button {
-                DoneButton::Phone => "Get from phone (Android only)",
-                DoneButton::Folder => "Look in a folder",
-                DoneButton::Back => "Back to chats",
+                DoneButton::Phone => tr!("Get from phone (Android only)", "Del teléfono (solo Android)"),
+                DoneButton::Folder => tr!("Look in a folder", "Buscar en carpeta"),
+                DoneButton::Back => tr!("Back to chats", "Ver los chats"),
             };
             (label, i == app.done_button)
         })
@@ -726,6 +746,42 @@ mod tests {
 
         app.on_job(JobEvent::ToolFailed("no space left on the disk".to_string()));
         assert!(screen(&app, 100, 30).contains("no space left on the disk"));
+    }
+
+    #[test]
+    fn spanish_fits_a_normal_window() {
+        crate::lang::set(Lang::Es);
+        let mut app = app(false);
+        app.on_connected();
+        app.on_synced(None);
+        let chats = screen(&app, 80, 24);
+        for text in ["ÚLTIMO MSJ", "ARCHIVADOS (1)", "[ Exportar los 3 chats ]", "Esc salir"] {
+            assert!(chats.contains(text), "{text}\n{chats}");
+        }
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Right);
+        let options = screen(&app, 80, 24);
+        for text in ["Pasar audios a texto", "En esta computadora", "Equilibrada (small)", "[ Empezar ]", "Esc volver"] {
+            assert!(options.contains(text), "{text}\n{options}");
+        }
+        app.missing = Missing::Tool { gpu: true };
+        app.screen = Screen::ConfirmTool;
+        let tool = screen(&app, 80, 24);
+        for text in ["¿Descargar la herramienta", "tarjeta gráfica NVIDIA", "[ Descargar ]", "[ Ahora no ]"] {
+            assert!(tool.contains(text), "{text}\n{tool}");
+        }
+        app.on_job(JobEvent::Finished(Summary {
+            chats: 1,
+            missing: 3,
+            notes: vec!["3 archivo(s) sin descargar: the phone did not answer in time".to_string()],
+            ..Summary::default()
+        }));
+        let done = screen(&app, 80, 24);
+        for text in ["[ Del teléfono (solo Android) ]", "[ Buscar en carpeta ]", "[ Ver los chats ]", "no respondió a tiempo"] {
+            assert!(done.contains(text), "{text}\n{done}");
+        }
     }
 
     #[test]

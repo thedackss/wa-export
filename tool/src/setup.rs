@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use tokio::process::Command;
 
 use crate::config::TranscribeConfig;
+use crate::lang::tr;
 use crate::transcribe::{command_exists, find_python_with_faster_whisper};
 
 /// uv installs Python and the packages. The hash is the one GitHub publishes for the file.
@@ -123,13 +124,13 @@ pub fn model_mb(model: &str) -> u64 {
 pub fn downloads(missing: Missing, model: &str) -> Vec<(String, u64, String)> {
     let mut list = Vec::new();
     if let Missing::Tool { gpu } = missing {
-        list.push(("Transcription tool".to_string(), TOOL_MB, PACKAGES_FROM.to_string()));
+        list.push((tr!("Transcription tool", "Herramienta de transcripción").to_string(), TOOL_MB, PACKAGES_FROM.to_string()));
         if gpu {
-            let name = "To use your NVIDIA graphics card".to_string();
+            let name = tr!("To use your NVIDIA graphics card", "Para tu tarjeta gráfica NVIDIA").to_string();
             list.push((name, GPU_MB, GPU_PACKAGES_FROM.to_string()));
         }
     }
-    list.push(("Speech model".to_string(), model_mb(model), model_page(model)));
+    list.push((tr!("Speech model", "Modelo de voz").to_string(), model_mb(model), model_page(model)));
     list
 }
 
@@ -180,7 +181,7 @@ async fn install_tool(tools: &Path, report: &impl Fn(Download)) -> Result<()> {
     let mut cmd = uv_command(&uv, tools);
     cmd.args(["venv", "--clear", "--python", "3.12"]).arg(&env);
     let step = Download {
-        label: "Installing the transcription tool".to_string(),
+        label: tr!("Installing the transcription tool", "Instalando la herramienta de transcripción").to_string(),
         source: PACKAGES_FROM.to_string(),
         done_mb: 0,
         total_mb: TOOL_MB,
@@ -194,7 +195,7 @@ async fn install_tool(tools: &Path, report: &impl Fn(Download)) -> Result<()> {
 
     if gpu {
         let step = Download {
-            label: "Getting your NVIDIA graphics card ready".to_string(),
+            label: tr!("Getting your NVIDIA graphics card ready", "Preparando tu tarjeta gráfica NVIDIA").to_string(),
             source: GPU_PACKAGES_FROM.to_string(),
             done_mb: 0,
             total_mb: GPU_MB,
@@ -239,7 +240,7 @@ async fn get_uv(tools: &Path, report: &impl Fn(Download)) -> Result<PathBuf> {
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder)?;
     let archive = folder.join(url.rsplit('/').next().unwrap_or("uv"));
-    let label = "Downloading the installer";
+    let label = tr!("Downloading the installer", "Descargando el instalador");
     download(url, &archive, None, Some(hash), |done, total| {
         report(progress(label, url, done, total));
     })
@@ -365,7 +366,7 @@ async fn download_model(cfg: &TranscribeConfig, report: &impl Fn(Download)) -> R
         let url = format!("{page}/resolve/main/{}", file.path);
         let hash = file.lfs.as_ref().map(|lfs| lfs.oid.as_str());
         download(&url, &folder.join(&file.path), Some(file.size), hash, |done, _| {
-            report(progress("Downloading the speech model", &page, before + done, total));
+            report(progress(tr!("Downloading the speech model", "Descargando el modelo de voz"), &page, before + done, total));
         })
         .await?;
         before += file.size;

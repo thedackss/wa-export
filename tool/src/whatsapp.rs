@@ -25,6 +25,7 @@ use whatsapp_rust_sqlite_storage::SqliteStore;
 use crate::parser::{
     MediaRef, extract_media_ref, is_group_jid, normalize_jid, parse_message_parts, parse_web_message_info,
 };
+use crate::lang::tr;
 use crate::phone::PLATFORM_SETTING;
 use crate::store::{WaStore, restrict_to_owner};
 use crate::types::StoredMessage;
@@ -81,12 +82,12 @@ pub enum BackfillEnd {
 impl BackfillEnd {
     pub fn explain(&self) -> &'static str {
         match self {
-            Self::LimitReached => "the phone may have more",
-            Self::NoOlderMessages => "the phone has no older messages to send",
+            Self::LimitReached => tr!("the phone may have more", "el teléfono quizá tiene más"),
+            Self::NoOlderMessages => tr!("the phone has no older messages to send", "el teléfono no tiene mensajes más viejos"),
             Self::NoAnswer => {
-                "the phone did not answer: open WhatsApp on it, check its connection, and try again"
+                tr!("the phone did not answer: open WhatsApp on it, check its connection, and try again", "el teléfono no respondió: abre WhatsApp ahí, revisa su conexión e intenta otra vez")
             }
-            Self::NoStartingPoint => "this chat has no messages yet to start from",
+            Self::NoStartingPoint => tr!("this chat has no messages yet to start from", "este chat todavía no tiene mensajes desde donde empezar"),
         }
     }
 }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="__LANG__" data-theme="dark">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -194,30 +194,30 @@
   <div class="bar">
     <div class="avatar" id="avatar" aria-hidden="true"></div>
     <div class="who"><h1>__TITLE__</h1><div id="sub"></div></div>
-    <button class="tool" id="findBtn" type="button" title="Search" aria-label="Search" aria-expanded="false" aria-controls="find">
+    <button class="tool" id="findBtn" type="button" title="Search" aria-label="Search" data-es="Buscar" aria-expanded="false" aria-controls="find">
       <svg width="22" height="22" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
     </button>
-    <div class="tool" title="Go to date">
+    <div class="tool" title="Go to date" data-es="Ir a una fecha">
       <svg width="22" height="22" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></svg>
-      <select id="dates" aria-label="Go to date"><option value="">Go to date</option></select>
+      <select id="dates" aria-label="Go to date" data-es="Ir a una fecha"><option value="" data-es="Ir a una fecha">Go to date</option></select>
     </div>
-    <button class="tool" id="themeBtn" type="button" title="Light or dark" aria-label="Switch between light and dark">
+    <button class="tool" id="themeBtn" type="button" title="Light or dark" aria-label="Light or dark" data-es="Claro u oscuro">
       <svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>
     </button>
   </div>
   <div class="find" id="find" hidden>
     <label>
       <svg width="18" height="18" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-      <input id="search" type="search" placeholder="Search messages and transcripts" aria-label="Search" />
+      <input id="search" type="search" placeholder="Search messages and transcripts" aria-label="Search messages and transcripts" data-es="Buscar en mensajes y transcripciones" />
       <span class="count" id="count" role="status"></span>
     </label>
     <div class="chips" id="chips">
-      <button type="button" data-filter="all" aria-pressed="true">All</button>
-      <button type="button" data-filter="image" aria-pressed="false">Photos</button>
-      <button type="button" data-filter="video" aria-pressed="false">Videos</button>
-      <button type="button" data-filter="audio" aria-pressed="false">Audio</button>
-      <button type="button" data-filter="transcript" aria-pressed="false">Transcripts</button>
-      <button type="button" data-filter="document" aria-pressed="false">Files</button>
+      <button type="button" data-filter="all" aria-pressed="true" data-es="Todo">All</button>
+      <button type="button" data-filter="image" aria-pressed="false" data-es="Fotos">Photos</button>
+      <button type="button" data-filter="video" aria-pressed="false" data-es="Videos">Videos</button>
+      <button type="button" data-filter="audio" aria-pressed="false" data-es="Audios">Audio</button>
+      <button type="button" data-filter="transcript" aria-pressed="false" data-es="Transcripciones">Transcripts</button>
+      <button type="button" data-filter="document" aria-pressed="false" data-es="Archivos">Files</button>
     </div>
   </div>
 </header>
@@ -228,7 +228,7 @@
     <main id="chat"></main>
     <div class="edge" id="bottom"></div>
   </div>
-  <button class="down" id="down" type="button" aria-label="Go to the latest message" hidden>
+  <button class="down" id="down" type="button" aria-label="Go to the latest message" data-es="Ir al último mensaje" hidden>
     <svg width="22" height="22" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
   </button>
 </div>
@@ -241,6 +241,18 @@
   const { meta, messages } = JSON.parse(document.getElementById('wa-data').textContent);
   const $ = (id) => document.getElementById(id);
   const chat = $('chat'), scroll = $('scroll');
+
+  // The language of the app that made this page
+  const spanish = document.documentElement.lang === 'es';
+  const T = (en, es) => spanish ? es : en;
+  if (spanish) for (const node of document.querySelectorAll('[data-es]')) {
+    let labels = 0;
+    for (const name of ['title', 'aria-label', 'placeholder']) if (node.hasAttribute(name)) { node.setAttribute(name, node.dataset.es); labels++; }
+    if (!labels) node.textContent = node.dataset.es;
+  }
+  // The variant the reader uses, such as es-MX or en-GB, for dates and numbers
+  const code = spanish ? 'es' : 'en';
+  const locale = navigator.languages.find((l) => l.toLowerCase().startsWith(code)) || code;
 
   const el = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -355,8 +367,8 @@
     const d = new Date(ts * 1000);
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
   };
-  const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  const dayLabel = (ts) => ts ? longDate.format(new Date(ts * 1000)) : 'Unknown date';
+  const longDate = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const dayLabel = (ts) => ts ? longDate.format(new Date(ts * 1000)) : T('Unknown date', 'Fecha desconocida');
   const clock = (ts) => {
     if (!ts) return '';
     const d = new Date(ts * 1000);
@@ -410,25 +422,25 @@
   }
 
   const NOTICES = {
-    E2E_ENCRYPTED: 'Messages and calls are end-to-end encrypted.',
-    E2E_ENCRYPTED_NOW: 'Messages and calls are now end-to-end encrypted.',
-    REVOKE: 'This message was deleted.',
-    CONTACT_INFO: 'Contact information.',
-    BLOCK_CONTACT: 'You blocked or unblocked this contact.',
-    GROUP_CREATE: 'The group was created.',
-    GROUP_PARTICIPANT_ADD: 'Someone was added to the group.',
-    GROUP_PARTICIPANT_REMOVE: 'Someone was removed from the group.',
-    GROUP_PARTICIPANT_LEAVE: 'Someone left the group.',
-    GROUP_CHANGE_SUBJECT: 'The group name changed.',
-    GROUP_CHANGE_ICON: 'The group photo changed.',
-    CALL_MISSED_VOICE: 'Missed voice call.',
-    CALL_MISSED_VIDEO: 'Missed video call.',
+    E2E_ENCRYPTED: T('Messages and calls are end-to-end encrypted.', 'Los mensajes y las llamadas están cifrados de extremo a extremo.'),
+    E2E_ENCRYPTED_NOW: T('Messages and calls are now end-to-end encrypted.', 'Los mensajes y las llamadas ahora están cifrados de extremo a extremo.'),
+    REVOKE: T('This message was deleted.', 'Este mensaje se eliminó.'),
+    CONTACT_INFO: T('Contact information.', 'Información del contacto.'),
+    BLOCK_CONTACT: T('You blocked or unblocked this contact.', 'Bloqueaste o desbloqueaste a este contacto.'),
+    GROUP_CREATE: T('The group was created.', 'Se creó el grupo.'),
+    GROUP_PARTICIPANT_ADD: T('Someone was added to the group.', 'Se añadió a alguien al grupo.'),
+    GROUP_PARTICIPANT_REMOVE: T('Someone was removed from the group.', 'Se eliminó a alguien del grupo.'),
+    GROUP_PARTICIPANT_LEAVE: T('Someone left the group.', 'Alguien salió del grupo.'),
+    GROUP_CHANGE_SUBJECT: T('The group name changed.', 'Cambió el nombre del grupo.'),
+    GROUP_CHANGE_ICON: T('The group photo changed.', 'Cambió la foto del grupo.'),
+    CALL_MISSED_VOICE: T('Missed voice call.', 'Llamada perdida.'),
+    CALL_MISSED_VIDEO: T('Missed video call.', 'Videollamada perdida.'),
   };
   function noticeText(text) {
     const m = /^\[System event #([A-Z0-9_]+)/.exec(text || '');
-    if (!m) return text || 'Notice';
+    if (!m) return text || T('Notice', 'Aviso');
     if (NOTICES[m[1]]) return NOTICES[m[1]];
-    if (m[1].startsWith('BIZ_')) return 'This business uses WhatsApp Business.';
+    if (m[1].startsWith('BIZ_')) return T('This business uses WhatsApp Business.', 'Este negocio usa WhatsApp Business.');
     const words = m[1].toLowerCase().replace(/_/g, ' ');
     return words.charAt(0).toUpperCase() + words.slice(1);
   }
@@ -445,12 +457,12 @@
   if (meta.isGroup) $('avatar').innerHTML = ICONS.group;
   else if (firstLetter) $('avatar').textContent = firstLetter[0].toUpperCase();
   else $('avatar').innerHTML = ICONS.person;
-  const plural = (n, one, many) => n.toLocaleString() + ' ' + (n === 1 ? one : many);
+  const plural = (n, one, many) => n.toLocaleString(locale) + ' ' + (n === 1 ? one : many);
   $('sub').textContent = [
-    meta.isGroup ? 'Group' : meta.phoneNumber !== meta.chatName && meta.phoneNumber,
-    plural(meta.messageCount, 'message', 'messages'),
-    meta.mediaCount > 0 && plural(meta.mediaCount, 'file', 'files'),
-    meta.transcriptCount > 0 && plural(meta.transcriptCount, 'transcript', 'transcripts'),
+    meta.isGroup ? T('Group', 'Grupo') : meta.phoneNumber !== meta.chatName && meta.phoneNumber,
+    plural(meta.messageCount, T('message', 'mensaje'), T('messages', 'mensajes')),
+    meta.mediaCount > 0 && plural(meta.mediaCount, T('file', 'archivo'), T('files', 'archivos')),
+    meta.transcriptCount > 0 && plural(meta.transcriptCount, T('transcript', 'transcripción'), T('transcripts', 'transcripciones')),
   ].filter(Boolean).join(', ');
 
   // ---- Voice notes and audio ----
@@ -462,14 +474,14 @@
     const track = el('div', 'track');
     const range = el('input');
     Object.assign(range, { type: 'range', min: 0, max: 1000, value: 0 });
-    range.setAttribute('aria-label', 'Position');
+    range.setAttribute('aria-label', T('Position', 'Posición'));
     const times = el('div', 'clock');
     const now = el('span', '', '0:00'), total = el('span', '', seconds ? minutes(seconds) : '');
     times.append(now, total);
     track.append(range, times);
     const speed = el('button', 'speed', '1x');
     speed.type = 'button';
-    speed.setAttribute('aria-label', 'Speed');
+    speed.setAttribute('aria-label', T('Speed', 'Velocidad'));
 
     const audio = new Audio();
     audio.preload = 'none';
@@ -481,14 +493,14 @@
     const length = () => Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : seconds || 0;
     const show = () => {
       button.innerHTML = audio.paused ? ICONS.play : ICONS.pause;
-      button.setAttribute('aria-label', audio.paused ? 'Play' : 'Pause');
+      button.setAttribute('aria-label', audio.paused ? T('Play', 'Reproducir') : T('Pause', 'Pausar'));
     };
     show();
     button.addEventListener('click', () => {
       if (!audio.paused) return audio.pause();
       if (playing && playing !== audio) playing.pause();
       playing = audio;
-      audio.play().catch(() => { total.textContent = 'Cannot play'; });
+      audio.play().catch(() => { total.textContent = T('Cannot play', 'No se puede'); });
     });
     audio.addEventListener('play', show);
     audio.addEventListener('pause', show);
@@ -519,7 +531,7 @@
 
   // ---- Messages ----
   let query = '';
-  const KIND = { image: 'Photo', video: 'Video', voice: 'Voice message', audio: 'Audio', document: 'File', sticker: 'Sticker' };
+  const KIND = { image: T('Photo', 'Foto'), video: 'Video', voice: T('Voice message', 'Mensaje de voz'), audio: 'Audio', document: T('File', 'Archivo'), sticker: 'Sticker' };
   const sameRun = (a, b) => a && b && a.kind !== 'system' && b.kind !== 'system' &&
     a.fromMe === b.fromMe && a.senderName === b.senderName && dayKey(a.timestamp) === dayKey(b.timestamp);
 
@@ -540,11 +552,18 @@
       sender.style.color = colorFor(m.senderName);
       bubble.append(sender);
     }
+    const translated = (text) => {
+      // Labels that the app writes in English when it saves a message
+      if (!spanish || !text) return text;
+      const labels = { contact: [['Contacts: ', 'Contactos: '], ['Contact: ', 'Contacto: ']], poll: [['Poll: ', 'Encuesta: ']], location: [['Live location: ', 'Ubicación en tiempo real: ']] }[m.kind] || [];
+      for (const [en, es] of labels) if (text.startsWith(en)) return es + text.slice(en.length);
+      return text;
+    };
     if (m.quoted) {
       const quote = el('button', 'quote');
       quote.type = 'button';
       if (m.quoted.senderName) quote.append(el('b', '', m.quoted.senderName));
-      quote.append(el('span', '', m.quoted.text));
+      quote.append(el('span', '', spanish ? m.quoted.text.replace(/^\[Photo\]/, '[Foto]').replace(/^\[Location\]/, '[Ubicación]').replace(/^\[File: /, '[Archivo: ') : m.quoted.text));
       quote.addEventListener('click', () => goTo(m.quoted.id));
       bubble.append(quote);
     }
@@ -590,9 +609,9 @@
     } else if (m.mediaError) {
       const missing = el('div', 'missing');
       missing.innerHTML = ICONS.gone;
-      const why = m.mediaError.startsWith('expired') ? ' expired on WhatsApp'
-        : m.mediaError.startsWith('only on the phone') ? ' is only on the phone' : ' was not downloaded';
-      missing.append(el('span', '', (KIND[m.kind] || 'File') + why));
+      const why = m.mediaError.startsWith('expired') ? T(' expired on WhatsApp', ': WhatsApp ya no lo tiene')
+        : m.mediaError.startsWith('only on the phone') ? T(' is only on the phone', ': solo está en el teléfono') : T(' was not downloaded', ': no se descargó');
+      missing.append(el('span', '', (KIND[m.kind] || KIND.document) + why));
       missing.title = m.mediaError;
       bubble.append(missing);
     }
@@ -604,17 +623,17 @@
       timeStyle = 'corner';
       return body;
     };
-    for (const text of [m.text, m.caption]) {
+    for (const text of [translated(m.text), m.caption]) {
       if (!text) continue;
       const jumbo = !m.media && /^(?:\p{Extended_Pictographic}[\ufe0f\u200d\p{Emoji_Modifier}]*){1,3}$/u.test(text.trim());
       addText(text, 'body' + (jumbo ? ' jumbo' : ''));
     }
     if (m.transcript && m.transcript.text) {
       const said = addText(m.transcript.text, 'body said');
-      said.prepend(el('span', 'tag', 'Transcription: '));
+      said.prepend(el('span', 'tag', T('Transcription: ', 'Transcripción: ')));
       const copy = el('button', 'copy');
-      Object.assign(copy, { type: 'button', title: 'Copy transcript', innerHTML: ICONS.copy });
-      copy.setAttribute('aria-label', 'Copy transcript');
+      Object.assign(copy, { type: 'button', title: T('Copy transcript', 'Copiar transcripción'), innerHTML: ICONS.copy });
+      copy.setAttribute('aria-label', copy.title);
       copy.addEventListener('click', () => navigator.clipboard?.writeText(m.transcript.text).then(() => {
         copy.classList.add('done');
         setTimeout(() => copy.classList.remove('done'), 1200);
@@ -731,10 +750,10 @@
   function applyFind() {
     const q = fold(query.trim()).text;
     filtered = messages.filter((m) => matches(m, q));
-    $('count').textContent = q || filter !== 'all' ? filtered.length.toLocaleString() + ' of ' + messages.length.toLocaleString() : '';
+    $('count').textContent = q || filter !== 'all' ? filtered.length.toLocaleString(locale) + T(' of ', ' de ') + messages.length.toLocaleString(locale) : '';
     if (filtered.length === 0) {
       from = to = 0;
-      chat.replaceChildren(el('div', 'empty', 'No messages found'));
+      chat.replaceChildren(el('div', 'empty', T('No messages found', 'No se encontraron mensajes')));
       return;
     }
     showWindow(filtered.length - BATCH, filtered.length);

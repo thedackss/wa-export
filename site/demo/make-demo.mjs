@@ -15,7 +15,7 @@ const GROUP = '120363000000000001@g.us';
 
 for (const [lang, chat] of Object.entries(chats)) {
   const work = mkdtempSync(join(tmpdir(), 'wa-export-demo-'));
-  const run = (...args) => execFileSync(app, ['--data-dir', join(work, 'data'), '-o', join(work, 'exports'), '--offline', ...args]);
+  const run = (...args) => execFileSync(app, ['--data-dir', join(work, 'data'), '-o', join(work, 'exports'), '--offline', ...args], { env: { ...process.env, WA_EXPORT_LANG: lang } });
   run('chats'); // creates the database
   const db = new DatabaseSync(join(work, 'data', 'store.sqlite'));
   db.prepare('INSERT INTO chats (jid, name, is_group, last_message_ts) VALUES (?, ?, 1, 1)').run(GROUP, chat.title);

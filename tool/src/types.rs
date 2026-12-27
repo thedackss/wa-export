@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::lang::tr;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MessageKind {
@@ -72,9 +74,14 @@ pub struct ChatSummary {
 }
 
 impl ChatSummary {
+    /// Whether WhatsApp gave a name, and not only the number.
+    pub fn has_name(&self) -> bool {
+        self.phone_number.as_deref() != Some(self.display_name.as_str())
+    }
+
     pub fn phone_label(&self) -> &str {
         match &self.phone_number {
-            _ if self.is_group => "group",
+            _ if self.is_group => tr!("group", "grupo"),
             Some(phone) => phone,
             None => "-",
         }
@@ -82,8 +89,8 @@ impl ChatSummary {
 
     /// Name on one line, without control characters that could affect the terminal.
     pub fn name_label(&self) -> String {
-        if self.phone_number.as_deref() == Some(self.display_name.as_str()) {
-            return "(no name)".to_string();
+        if !self.has_name() {
+            return tr!("(no name)", "(sin nombre)").to_string();
         }
         let words: Vec<_> = self.display_name.split_whitespace().collect();
         words.join(" ").replace(char::is_control, "")

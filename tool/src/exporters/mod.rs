@@ -13,6 +13,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::config::{AppConfig, TranscribeMode};
+use crate::lang::tr;
 use crate::media::{MediaDownloadResult, download_chat_media, sanitize_filename};
 use crate::store::WaStore;
 use crate::transcribe::{
@@ -239,7 +240,7 @@ where
 
     for m in &stored_messages {
         let sender_name = if m.from_me {
-            "You".to_string()
+            tr!("You", "Tú").to_string()
         } else if !chat.is_group {
             chat.display_name.clone()
         } else {

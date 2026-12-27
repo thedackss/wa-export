@@ -50,11 +50,11 @@ const [first, ...rest] = [
         <ol>{t.steps.map(([title, body]) => <li><h3>{title}</h3><p>{body}</p></li>)}</ol>
       </div>
       <div class="screen" role="img" aria-label={t.screenLabel}>
-        <pre aria-hidden="true"><b class="accent">wa-export</b>  <i>by</i> <span class="bolt">&#x3df;</span> <i>zar.software</i><span class="right accent">{s.connected}</span>
+        <pre aria-hidden="true"><b class="accent">wa-export</b>  <i>{s.by}</i> <span class="bolt">&#x3df;</span> <i>zar.software</i><span class="right accent">{s.connected}</span>
 
-<b>Search:</b> <i>{s.search}</i>
+<b>{s.searchLabel}:</b> <i>{s.search}</i>
 
-<i>LAST MESSAGE  MESSAGES  FILES  NAME</i>
+<i>{s.header}</i>
 <span class="on">{first}</span>
 {rest.join('\n')}
 

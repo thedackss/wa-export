@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use crate::lang::lang;
+
 use crate::types::{ExportMeta, ExportedMessage};
 
 fn escape_html(s: &str) -> String {
@@ -31,6 +33,7 @@ pub fn render_html_viewer(meta: &ExportMeta, messages: &[ExportedMessage]) -> St
     let payload = safe_json_for_script(&HtmlPayload { meta, messages });
 
     include_str!("viewer.html")
+        .replace("__LANG__", lang().code())
         .replace("__TITLE__", &title)
         .replace("__PAYLOAD__", &payload)
 }

@@ -8,6 +8,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::job::{JobEvent, Summary};
 use crate::config::{AppConfig, TranscribeMode};
+use crate::lang::{self, Lang, tr, trf};
 use crate::phone::{PhoneApp, PhoneEvent, addresses};
 use crate::recover::typed_path;
 use crate::setup::Missing;
@@ -50,6 +51,8 @@ pub enum Action {
     LinkAgain,
     Start { install_tool: bool },
     Cancel,
+    /// The language changed and has to be remembered.
+    SaveLanguage(&'static str),
     ReceiveFromPhone,
     SearchFolder(PathBuf),
 }
@@ -87,12 +90,13 @@ pub enum Row {
     Language,
 }
 
-pub const OLDER: [(&str, usize); 4] = [
-    ("No", 0),
-    ("Up to 250", 5),
-    ("Up to 1,000", 20),
+/// In English, in Spanish, and how many batches to ask for.
+pub const OLDER: [(&str, &str, usize); 4] = [
+    ("No", "No", 0),
+    ("Up to 250", "Hasta 250", 5),
+    ("Up to 1,000", "Hasta 1,000", 20),
     // Stops by itself when the phone has no more
-    ("Everything", 100_000),
+    ("Everything", "Todos", 100_000),
 ];
 
 #[derive(Debug, Clone)]
@@ -144,7 +148,7 @@ impl Choices {
     }
 
     pub fn backfill_batches(&self) -> usize {
-        OLDER[self.older].1
+        OLDER[self.older].2
     }
 
     pub fn rows(&self) -> Vec<Row> {
@@ -345,7 +349,7 @@ impl App {
                 self.screen = Screen::Link;
             }
             SessionEvent::PairingFailed(error) => {
-                self.link_error = Some(format!("Linking failed: {error}"));
+                self.link_error = Some(trf!("Linking failed: {error}", "No se pudo vincular: {error}"));
             }
             SessionEvent::HistoryProgress(now, _) => {
                 if let Connection::Syncing(count) = &mut self.connection {
@@ -367,7 +371,7 @@ impl App {
     pub fn on_synced(&mut self, save_error: Option<String>) {
         self.connection = match save_error {
             None => Connection::Online,
-            Some(e) => Connection::Failed(format!("messages could not be saved: {e}")),
+            Some(e) => Connection::Failed(trf!("messages could not be saved: {e}", "no se pudieron guardar los mensajes: {e}")),
         };
     }
 
@@ -378,7 +382,7 @@ impl App {
             self.screen = Screen::Link;
         }
         self.link_error = Some(if error == LOGGED_OUT {
-            "This computer is no longer linked to WhatsApp.".to_string()
+            tr!("This computer is no longer linked to WhatsApp.", "Esta computadora ya no está vinculada a WhatsApp.").to_string()
         } else {
             error.clone()
         });
@@ -429,8 +433,8 @@ impl App {
             JobEvent::FolderSearched(result) => {
                 self.searching = false;
                 match result {
-                    Ok(0) => self.notice = Some("None of the missing files are there.".to_string()),
-                    Ok(count) => return self.export_again(count, "your folder"),
+                    Ok(0) => self.notice = Some(tr!("None of the missing files are there.", "Ahí no está ninguno de los archivos faltantes.").to_string()),
+                    Ok(count) => return self.export_again(count, tr!("your folder", "tu carpeta")),
                     Err(e) => self.notice = Some(e),
                 }
             }
@@ -487,8 +491,10 @@ impl App {
     /// Exports the same chats again to include files that were just recovered.
     fn export_again(&mut self, recovered: usize, from: &str) -> Option<Action> {
         self.known_errors = std::mem::take(&mut self.summary.media_errors);
-        let files = if recovered == 1 { "file" } else { "files" };
-        let info = vec![format!("{recovered} {files} recovered from {from}.")];
+        let info = vec![match recovered {
+            1 => trf!("1 file recovered from {from}.", "1 archivo recuperado de {from}."),
+            n => trf!("{n} files recovered from {from}.", "{n} archivos recuperados de {from}."),
+        }];
         self.so_far = Some(Summary { info, ..Summary::default() });
         self.progress = Progress::default();
         self.screen = Screen::Running;
@@ -516,7 +522,7 @@ impl App {
             },
             Screen::Running => (key.code == KeyCode::Esc).then(|| {
                 self.screen = Screen::Chats;
-                self.notice = Some("Cancelled. Files already downloaded are kept.".to_string());
+                self.notice = Some(tr!("Cancelled. Files already downloaded are kept.", "Cancelado. Lo que ya se descargó se conserva.").to_string());
                 Action::Cancel
             }),
             Screen::Done => self.on_done_key(key.code),
@@ -531,7 +537,7 @@ impl App {
                     Some(Action::ReceiveFromPhone)
                 }
                 KeyCode::Enter | KeyCode::Esc if self.phone.recovered > 0 => {
-                    self.export_again(self.phone.recovered, "your phone")
+                    self.export_again(self.phone.recovered, tr!("your phone", "tu teléfono"))
                 }
                 KeyCode::Enter | KeyCode::Esc => {
                     self.screen = Screen::Done;
@@ -630,6 +636,11 @@ impl App {
                     return Some(Action::Connect);
                 }
             }
+            KeyCode::Char('l') if ctrl => {
+                let other = if lang::lang() == Lang::En { Lang::Es } else { Lang::En };
+                lang::set(other);
+                return Some(Action::SaveLanguage(other.code()));
+            }
             KeyCode::Char(c) if !ctrl => {
                 self.search.push(c);
                 self.selected = 0;
@@ -664,7 +675,7 @@ impl App {
                 if self.connection == Connection::Connecting
                     && self.connecting_since.elapsed() < CONNECT_PATIENCE
                 {
-                    self.notice = Some("Still connecting to WhatsApp, try in a moment.".to_string());
+                    self.notice = Some(tr!("Still connecting to WhatsApp, try in a moment.", "Todavía se está conectando a WhatsApp, intenta en un momento.").to_string());
                     return None;
                 }
                 return self.start(false);
@@ -861,6 +872,16 @@ pub mod tests {
         app.on_connect_failed(LOGGED_OUT.to_string());
         assert_eq!(app.screen, Screen::Link);
         assert_eq!(press(&mut app, KeyCode::Enter), Some(Action::LinkAgain));
+    }
+
+    #[test]
+    fn the_language_can_be_changed() {
+        let mut app = app(true);
+        let ctrl_l = KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL);
+        assert_eq!(app.on_key(ctrl_l), Some(Action::SaveLanguage("es")));
+        assert_eq!(lang::lang(), Lang::Es);
+        assert_eq!(app.on_key(ctrl_l), Some(Action::SaveLanguage("en")));
+        assert!(app.search.is_empty(), "it is not typed in the search");
     }
 
     #[test]

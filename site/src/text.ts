@@ -29,7 +29,7 @@ const en = {
     ['Open the page', 'It is a folder of yours. Read it in any browser, copy it to a USB drive or keep it as a backup.'],
   ],
   screenLabel: 'The app in a terminal, with a list of invented chats',
-  screen: { connected: 'Connected', search: 'type a name or number', chats: ['Oaxaca trip', 'Nora', 'Dad'], archived: ['Apartment 4B'], archivedTitle: 'ARCHIVED', exportAll: 'Export all 4 chats' },
+  screen: { connected: 'Connected', by: 'by', searchLabel: 'Search', header: 'LAST MESSAGE  MESSAGES  FILES  NAME', search: 'type a name or number', chats: ['Oaxaca trip', 'Nora', 'Dad'], archived: ['Apartment 4B'], archivedTitle: 'ARCHIVED', exportAll: 'Export all 4 chats' },
   keepsTitle: 'What you get',
   keeps: [
     ['Voice notes as text', 'They are transcribed on your own computer, so you can read them and search them. The app downloads what it needs the first time.'],
@@ -85,7 +85,7 @@ const es: typeof en = {
     ['Abre la página', 'Es una carpeta tuya. Léela en cualquier navegador, cópiala a una USB o guárdala como respaldo.'],
   ],
   screenLabel: 'La app en una terminal, con una lista de chats inventados',
-  screen: { connected: 'Connected', search: 'type a name or number', chats: ['Viaje a Oaxaca', 'Lucía', 'Papá'], archived: ['Depto 4B'], archivedTitle: 'ARCHIVED', exportAll: 'Export all 4 chats' },
+  screen: { connected: 'Conectado', by: 'por', searchLabel: 'Buscar', header: 'ÚLTIMO MSJ    MENSAJES  ARCH.  NOMBRE', search: 'escribe un nombre o número', chats: ['Viaje a Oaxaca', 'Lucía', 'Papá'], archived: ['Depto 4B'], archivedTitle: 'ARCHIVADOS', exportAll: 'Exportar los 4 chats' },
   keepsTitle: 'Qué obtienes',
   keeps: [
     ['Los audios en texto', 'Se transcriben en tu propia computadora, para que puedas leerlos y buscar en ellos. La app descarga lo necesario la primera vez.'],
@@ -106,7 +106,6 @@ const es: typeof en = {
     ['¿Por qué Windows muestra una advertencia?', 'La app es nueva y no está firmada, así que Windows todavía no la conoce. Elige "Más información" y luego "Ejecutar de todas formas". Si lo prefieres, puedes compilarla tú desde el código.'],
     ['¿Voy a recuperar todas mis fotos viejas?', 'No siempre. Las fotos de las últimas semanas normalmente se descargan sin problema. Las más viejas dependen de que tu teléfono todavía las tenga.'],
     ['¿Funciona con iPhone?', 'Vincularla debería funcionar igual, pero solo la hemos probado con Android. Recuperar archivos borrados desde el teléfono solo funciona con Android.'],
-    ['¿Está en español?', 'Todavía no. Esta página sí, pero la app y los chats exportados tienen sus botones en inglés.'],
     ['¿Cómo la desvinculo?', 'En tu teléfono abre Dispositivos vinculados, elige la computadora y cierra la sesión. Lo que ya exportaste se queda contigo.'],
   ],
   getTitle: 'Descarga wa-export',

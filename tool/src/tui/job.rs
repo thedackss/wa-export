@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use crate::config::{AppConfig, TranscribeMode};
 use crate::exporters::{ExportOptions, Failures, build_export_folder_name, run_chat_export};
+use crate::lang::{tr, trf};
 use crate::media::download_chat_media;
 use crate::phone::PhoneEvent;
 use crate::recover::MissingFiles;
@@ -110,7 +111,7 @@ impl JobRequest {
 }
 
 fn title(chat: &ChatSummary) -> String {
-    if chat.name_label() == "(no name)" {
+    if !chat.has_name() {
         chat.phone_label().to_string()
     } else {
         chat.name_label()
@@ -131,7 +132,7 @@ pub async fn run(mut request: JobRequest, send: impl Fn(JobEvent) + Clone + Send
                 return send(JobEvent::ToolFailed(format!("{e:#}")));
             }
         } else {
-            send(JobEvent::Step("Checking what has to be transcribed".to_string()));
+            send(JobEvent::Step(tr!("Checking what has to be transcribed", "Viendo qué hay que transcribir").to_string()));
             if let Some(missing) = setup::missing(transcribe).await
                 && request.has_pending_audio().await
             {
@@ -149,7 +150,7 @@ pub async fn run(mut request: JobRequest, send: impl Fn(JobEvent) + Clone + Send
                 .map_or(0, |m| m.len());
     }
     if summary.older > 0 {
-        summary.info.insert(0, format!("{} older messages added.", summary.older));
+        summary.info.insert(0, trf!("{} older messages added.", "{} mensajes viejos agregados.", summary.older));
     }
     send(JobEvent::Finished(summary));
 }
@@ -161,12 +162,12 @@ async fn fetch_older(request: &JobRequest, send: &(impl Fn(JobEvent) + Clone)) -
     };
     for (index, chat) in request.chats.iter().enumerate() {
         send(JobEvent::Chat { index, name: title(chat) });
-        send(JobEvent::Step("Asking your phone for older messages".to_string()));
+        send(JobEvent::Step(tr!("Asking your phone for older messages", "Pidiendo mensajes viejos a tu teléfono").to_string()));
         let mut received = 0;
         let result = session
             .fetch_older_history(&chat.jid, request.backfill, BATCH_SIZE, |_, added, _| {
                 received += added;
-                send(JobEvent::Step(format!("Older messages received: {received}")));
+                send(JobEvent::Step(trf!("Older messages received: {received}", "Mensajes viejos recibidos: {received}")));
             })
             .await;
         match result {
@@ -179,10 +180,10 @@ async fn fetch_older(request: &JobRequest, send: &(impl Fn(JobEvent) + Clone)) -
                         break;
                     }
                     BackfillEnd::NoOlderMessages if request.is_single() => {
-                        summary.info.push("Your phone has no older messages to send.".to_string());
+                        summary.info.push(tr!("Your phone has no older messages to send.", "Tu teléfono no tiene mensajes más viejos.").to_string());
                     }
                     BackfillEnd::LimitReached if request.is_single() => {
-                        summary.info.push("Your phone may have more older messages.".to_string());
+                        summary.info.push(tr!("Your phone may have more older messages.", "Tu teléfono quizá tiene más mensajes viejos.").to_string());
                     }
                     _ => {}
                 }
@@ -191,7 +192,7 @@ async fn fetch_older(request: &JobRequest, send: &(impl Fn(JobEvent) + Clone)) -
         }
     }
     if let Some(e) = session.save_error() {
-        summary.notes.push(format!("Some messages could not be saved: {e}"));
+        summary.notes.push(trf!("Some messages could not be saved: {e}", "Algunos mensajes no se pudieron guardar: {e}"));
     }
     summary
 }
@@ -205,7 +206,7 @@ async fn export(
     summary.path = absolute(request.config.out_dir.clone());
     for (index, chat) in request.chats.iter().enumerate() {
         send(JobEvent::Chat { index, name: title(chat) });
-        send(JobEvent::Step("Preparing".to_string()));
+        send(JobEvent::Step(tr!("Preparing", "Preparando").to_string()));
         let options = ExportOptions {
             include_media: request.include_media,
             include_html: true,
@@ -220,14 +221,14 @@ async fn export(
             &request.config,
             request.session.as_ref(),
             &options,
-            move |done, total| on_media(JobEvent::Progress { label: "Downloading files that are not here yet", done, total }),
+            move |done, total| on_media(JobEvent::Progress { label: tr!("Downloading files that are not here yet", "Descargando los archivos que faltan"), done, total }),
             {
                 let worker = Arc::clone(&request.config.transcribe.worker);
                 move |done, total, _| {
                     let label = match (worker.uses_graphics_card(), done) {
-                        (_, 0) => "Starting to transcribe",
-                        (true, _) => "Transcribing with your graphics card",
-                        (false, _) => "Transcribing",
+                        (_, 0) => tr!("Starting to transcribe", "Empezando a transcribir"),
+                        (true, _) => tr!("Transcribing with your graphics card", "Transcribiendo con tu tarjeta gráfica"),
+                        (false, _) => tr!("Transcribing", "Transcribiendo"),
                     };
                     on_transcript(JobEvent::Progress { label, done, total });
                 }
@@ -251,10 +252,10 @@ async fn export(
                     };
                     failures.0.iter().map(text).collect()
                 };
-                summary.notes.extend(failed(&out.media_failures, "file(s) not downloaded"));
-                summary.notes.extend(failed(&out.transcript_failures, "transcription(s) failed"));
+                summary.notes.extend(failed(&out.media_failures, tr!("file(s) not downloaded", "archivo(s) sin descargar")));
+                summary.notes.extend(failed(&out.transcript_failures, tr!("transcription(s) failed", "transcripción(es) con error")));
             }
-            Err(e) => summary.notes.push(request.note(chat, format!("not exported: {e:#}"))),
+            Err(e) => summary.notes.push(request.note(chat, trf!("not exported: {e:#}", "no se exportó: {e:#}"))),
         }
     }
 }

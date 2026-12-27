@@ -15,6 +15,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
 use crate::config::AppConfig;
+use crate::lang;
 use crate::phone::{self, PLATFORM_SETTING, PhoneApp, PhoneEvent};
 use crate::recover::MissingFiles;
 use crate::store::WaStore;
@@ -156,6 +157,7 @@ impl Runner {
             }
             Some(Action::Start { install_tool }) => self.start_job(app, install_tool),
             Some(Action::Cancel) => self.stop_job(),
+            Some(Action::SaveLanguage(code)) => self.store.set_setting(lang::SETTING, code)?,
             Some(Action::ReceiveFromPhone) => self.receive_from_phone(app)?,
             Some(Action::SearchFolder(folder)) => self.search_folder(app, folder)?,
             None => {}

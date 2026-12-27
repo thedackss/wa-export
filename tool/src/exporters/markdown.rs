@@ -1,10 +1,11 @@
 use chrono::{DateTime, Local, Utc};
 
+use crate::lang::{reason, tr, trf};
 use crate::types::{ExportMeta, ExportedMessage, MessageKind};
 
 fn format_date_heading(ts: i64) -> String {
     if ts <= 0 {
-        return "Unknown Date".to_string();
+        return tr!("Unknown Date", "Fecha desconocida").to_string();
     }
     let dt = DateTime::<Utc>::from_timestamp(ts, 0)
         .map(|d| d.with_timezone(&Local))
@@ -77,14 +78,14 @@ pub fn render_markdown(meta: &ExportMeta, messages: &[ExportedMessage]) -> Strin
 
     let mut summary_bits = Vec::new();
     if let Some(phone) = &meta.phone_number {
-        summary_bits.push(format!("**Phone:** {phone}"));
+        summary_bits.push(trf!("**Phone:** {phone}", "**Teléfono:** {phone}"));
     }
-    summary_bits.push(format!("**Messages:** {}", meta.message_count));
-    summary_bits.push(format!("**Media:** {}", meta.media_count));
+    summary_bits.push(trf!("**Messages:** {}", "**Mensajes:** {}", meta.message_count));
+    summary_bits.push(trf!("**Media:** {}", "**Archivos:** {}", meta.media_count));
     if meta.transcript_count > 0 {
-        summary_bits.push(format!("**Transcripts:** {}", meta.transcript_count));
+        summary_bits.push(trf!("**Transcripts:** {}", "**Transcripciones:** {}", meta.transcript_count));
     }
-    summary_bits.push(format!("**Exported:** {}", meta.exported_at));
+    summary_bits.push(trf!("**Exported:** {}", "**Exportado:** {}", meta.exported_at));
     lines.push(summary_bits.join(" | "));
     lines.push(String::new());
 
@@ -112,7 +113,7 @@ pub fn render_markdown(meta: &ExportMeta, messages: &[ExportedMessage]) -> Strin
                 .as_deref()
                 .map(|s| format!("{s}: "))
                 .unwrap_or_default();
-            lines.push(quote_block(&format!("Replying to {q_sender}{}", q.text)));
+            lines.push(quote_block(&trf!("Replying to {q_sender}{}", "En respuesta a {q_sender}{}", q.text)));
             lines.push(String::new());
         }
 
@@ -130,7 +131,7 @@ pub fn render_markdown(meta: &ExportMeta, messages: &[ExportedMessage]) -> Strin
                     let alt = if m.kind == MessageKind::Sticker {
                         "Sticker"
                     } else {
-                        "Photo"
+                        tr!("Photo", "Foto")
                     };
                     lines.push(format!("![{alt}]({href})"));
                 }
@@ -138,8 +139,7 @@ pub fn render_markdown(meta: &ExportMeta, messages: &[ExportedMessage]) -> Strin
                     lines.push(format!("[Video{dur_suffix}: {}]({href})", media.filename));
                 }
                 MessageKind::Voice => {
-                    lines.push(format!(
-                        "[Voice Note{dur_suffix}: {}]({href})",
+                    lines.push(trf!("[Voice Note{dur_suffix}: {}]({href})", "[Nota de voz{dur_suffix}: {}]({href})",
                         media.filename
                     ));
                 }
@@ -147,14 +147,15 @@ pub fn render_markdown(meta: &ExportMeta, messages: &[ExportedMessage]) -> Strin
                     lines.push(format!("[Audio{dur_suffix}: {}]({href})", media.filename));
                 }
                 MessageKind::Document => {
-                    lines.push(format!("[Document: {}]({href})", media.filename));
+                    lines.push(trf!("[Document: {}]({href})", "[Documento: {}]({href})", media.filename));
                 }
                 _ => {
-                    lines.push(format!("[Attachment: {}]({href})", media.filename));
+                    lines.push(trf!("[Attachment: {}]({href})", "[Archivo: {}]({href})", media.filename));
                 }
             }
         } else if let Some(err) = &m.media_error {
-            lines.push(format!("*[{} unavailable: {err}]*", m.kind.as_str()));
+            let (kind, err) = (m.kind.as_str(), reason(err));
+            lines.push(trf!("*[{kind} unavailable: {err}]*", "*[No disponible ({kind}): {err}]*"));
         }
 
         if let Some(text) = &m.text {
@@ -173,10 +174,10 @@ pub fn render_markdown(meta: &ExportMeta, messages: &[ExportedMessage]) -> Strin
                 .map(|l| format!(" ({l})"))
                 .unwrap_or_default();
             lines.push(String::new());
-            lines.push(quote_block(&format!("**Transcript{lang_tag}:** {}", tr.text)));
+            lines.push(quote_block(&trf!("**Transcript{lang_tag}:** {}", "**Transcripción{lang_tag}:** {}", tr.text)));
         } else if let Some(err) = &m.transcript_error {
             lines.push(String::new());
-            lines.push(quote_block(&format!("*Transcription skipped: {err}*")));
+            lines.push(quote_block(&trf!("*Transcription skipped: {err}*", "*Sin transcripción: {err}*")));
         }
 
         lines.push(String::new());

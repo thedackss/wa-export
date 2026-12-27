@@ -1,5 +1,6 @@
 mod config;
 mod exporters;
+mod lang;
 mod media;
 mod parser;
 mod phone;
@@ -24,6 +25,7 @@ use clap::{Args, Parser, Subcommand};
 use inquire::Select;
 
 use crate::config::{AppConfig, ConfigOverrides, TranscribeMode, load_config};
+use crate::lang::{tr, trf};
 use crate::exporters::{ExportOptions, run_chat_export};
 use crate::recover::MissingFiles;
 use crate::store::{WaStore, fold_for_search};
@@ -158,7 +160,12 @@ enum Commands {
     },
 }
 
-const CHAT_TABLE_HEADER: &str = "LAST MESSAGE  MESSAGES  MEDIA  PHONE             NAME";
+fn chat_table_header() -> &'static str {
+    tr!(
+        "LAST MESSAGE  MESSAGES  FILES  PHONE             NAME",
+        "ÚLTIMO MSJ    MENSAJES  ARCH.  TELÉFONO          NOMBRE"
+    )
+}
 
 /// One aligned table row. The name goes last: emoji and combining characters have
 /// unpredictable widths and would push any column after them out of line.
@@ -175,12 +182,12 @@ fn chat_row(chat: &ChatSummary) -> String {
 
 fn print_chat_table(chats: &[ChatSummary]) {
     let (archived, active): (Vec<_>, Vec<_>) = chats.iter().partition(|c| c.archived);
-    for (title, group) in [("CHATS", active), ("ARCHIVED", archived)] {
+    for (title, group) in [("CHATS", active), (tr!("ARCHIVED", "ARCHIVADOS"), archived)] {
         if group.is_empty() {
             continue;
         }
         println!("\n{title} ({})\n", group.len());
-        println!("  {CHAT_TABLE_HEADER}");
+        println!("  {}", chat_table_header());
         for chat in group {
             println!("  {}", chat_row(chat));
         }
@@ -273,6 +280,13 @@ fn print_session_event(event: SessionEvent) {
             );
         }
     }
+}
+
+/// Opens the database and uses the language saved in it.
+fn open_store(config: &AppConfig) -> Result<WaStore> {
+    let store = WaStore::open(&config.store_db_path)?;
+    lang::set(lang::choose(store.setting(lang::SETTING)?.as_deref()));
+    Ok(store)
 }
 
 /// Deletes the saved link to WhatsApp. True if there was one.
@@ -460,25 +474,25 @@ async fn main() -> Result<()> {
                     "the interactive app needs a terminal. See 'wa-export --help' for commands to use in scripts."
                 ));
             }
-            let store = WaStore::open(&config.store_db_path)?;
+            let store = open_store(&config)?;
             tui::run(config, store, cli.common.offline).await?;
         }
         Some(Commands::Login { wait_secs }) => {
-            let store = WaStore::open(&config.store_db_path)?;
+            let store = open_store(&config)?;
             let sess = connect_and_sync(&config, &store, Some(wait_secs)).await?;
             if let Ok(owned) = Arc::try_unwrap(sess) {
                 owned.shutdown().await;
             }
         }
         Some(Commands::Sync { wait_secs }) => {
-            let store = WaStore::open(&config.store_db_path)?;
+            let store = open_store(&config)?;
             let sess = connect_and_sync(&config, &store, Some(wait_secs)).await?;
             if let Ok(owned) = Arc::try_unwrap(sess) {
                 owned.shutdown().await;
             }
         }
         Some(Commands::Chats { search, limit, all }) => {
-            let store = WaStore::open(&config.store_db_path)?;
+            let store = open_store(&config)?;
             let chats = match search.as_deref() {
                 Some(q) => store.search_chats(q)?,
                 None => store.list_chats()?,
@@ -490,7 +504,7 @@ async fn main() -> Result<()> {
                 .collect();
             let hidden = found - chats.len();
             if chats.is_empty() {
-                println!("No matching chats found.");
+                println!("{}", tr!("No matching chats found.", "Ningún chat coincide."));
             }
             print_chat_table(&chats[..chats.len().min(limit)]);
             if chats.len() > limit {
@@ -500,7 +514,13 @@ async fn main() -> Result<()> {
                 );
             }
             if hidden > 0 {
-                println!("\n{hidden} empty chats hidden. Use --all to include them.");
+                println!(
+                    "\n{}",
+                    trf!(
+                        "{hidden} empty chats hidden. Use --all to include them.",
+                        "{hidden} chats vacíos ocultos. Usa --all para incluirlos."
+                    )
+                );
             }
         }
         Some(Commands::Export {
@@ -515,7 +535,7 @@ async fn main() -> Result<()> {
         }) => {
             let since_ts = parse_date_flag(since.as_deref(), false)?;
             let until_ts = parse_date_flag(until.as_deref(), true)?;
-            let store = WaStore::open(&config.store_db_path)?;
+            let store = open_store(&config)?;
             let session = if !cli.common.offline {
                 Some(connect_and_sync(&config, &store, cli.common.wait).await?)
             } else {
@@ -935,7 +955,7 @@ mod tests {
             archived: false,
             has_conversation: true,
         };
-        let name_column = CHAT_TABLE_HEADER.find("NAME").unwrap();
+        let name_column = chat_table_header().find("NAME").unwrap();
         for (chat, name) in [
             (chat("Ana  🐾\nPérez", Some("+5215512345678"), false, 107), "Ana 🐾 Pérez"),
             (chat("+5215512345678", Some("+5215512345678"), false, 1), "(no name)"),

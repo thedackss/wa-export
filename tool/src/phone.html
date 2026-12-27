@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="__LANG__">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Send missing files</title>
+<title data-es="Enviar archivos faltantes">Send missing files</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -36,19 +36,19 @@
 </head>
 <body>
 <main id="choose">
-  <h1>Send missing files</h1>
-  <p id="intro">Checking what is missing</p>
+  <h1 data-es="Enviar archivos faltantes">Send missing files</h1>
+  <p id="intro" data-es="Viendo qué falta">Checking what is missing</p>
   <ol>
-    <li>Tap <b>Choose folder</b> and open the menu to pick your phone's storage.</li>
-    <li><span id="where">Go to the folder of the app you use:</span>
+    <li data-es="Toca <b>Elegir carpeta</b> y abre el menú para entrar al almacenamiento de tu teléfono.">Tap <b>Choose folder</b> and open the menu to pick your phone's storage.</li>
+    <li><span id="where" data-es="Ve a la carpeta de la app que usas:">Go to the folder of the app you use:</span>
       <span class="path" id="normal"><small>WhatsApp</small>Android / media / com.whatsapp / WhatsApp / Media</span>
       <span class="path" id="business"><small>WhatsApp Business</small>Android / media / com.whatsapp.w4b / WhatsApp Business / Media</span>
     </li>
-    <li>Tap <b>Use this folder</b> and allow it. Your browser may say it uploads everything, but only files that can match are sent, straight to your computer.</li>
+    <li data-es="Toca <b>Usar esta carpeta</b> y permite el acceso. Tu navegador quizá diga que va a subir todo, pero solo se envían los archivos que pueden coincidir, directo a tu computadora.">Tap <b>Use this folder</b> and allow it. Your browser may say it uploads everything, but only files that can match are sent, straight to your computer.</li>
   </ol>
-  <label class="button"><input type="file" id="folder" webkitdirectory multiple />Choose folder</label>
-  <p>If your phone does not allow that folder, choose the files yourself:</p>
-  <label class="button second"><input type="file" id="files" multiple />Choose files</label>
+  <label class="button"><input type="file" id="folder" webkitdirectory multiple /><span data-es="Elegir carpeta">Choose folder</span></label>
+  <p data-es="Si tu teléfono no permite esa carpeta, elige tú los archivos:">If your phone does not allow that folder, choose the files yourself:</p>
+  <label class="button second"><input type="file" id="files" multiple /><span data-es="Elegir archivos">Choose files</span></label>
 </main>
 
 <section id="busy" class="full" hidden role="status">
@@ -56,8 +56,8 @@
   <div class="waiting" id="waiting"></div>
   <progress id="bar" max="1" value="0" hidden></progress>
   <p id="busyText">Keep this page open</p>
-  <button class="button second" id="stopWaiting" type="button" hidden>Choose again</button>
-  <button class="button second" id="enough" type="button" hidden>Finish with what was found</button>
+  <button class="button second" id="stopWaiting" type="button" hidden data-es="Elegir otra vez">Choose again</button>
+  <button class="button second" id="enough" type="button" hidden data-es="Terminar con lo encontrado">Finish with what was found</button>
 </section>
 
 <section id="end" class="full" hidden role="status">
@@ -65,14 +65,20 @@
   <svg id="bad" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 16.500v.01"/></svg>
   <h1 id="endTitle"></h1>
   <p id="endText"></p>
-  <div class="next" id="next">Now go back to your computer</div>
-  <button class="button second" id="again" type="button">Try another folder</button>
+  <div class="next" id="next" data-es="Ahora vuelve a tu computadora">Now go back to your computer</div>
+  <button class="button second" id="again" type="button" data-es="Probar otra carpeta">Try another folder</button>
 </section>
 
 <script>
 const $ = (id) => document.getElementById(id);
+const spanish = document.documentElement.lang === 'es';
+const T = (en, es) => spanish ? es : en;
+// These texts are part of this page: nothing from outside gets here
+if (spanish) for (const node of document.querySelectorAll('[data-es]')) node.innerHTML = node.dataset.es;
 const base = location.pathname.replace(/\/$/, '');
-const count = (n, one, many) => n.toLocaleString() + ' ' + (n === 1 ? one : many);
+const number = (n) => n.toLocaleString(spanish ? 'es-MX' : 'en');
+const count = (n, one, many) => number(n) + ' ' + (n === 1 ? one : many);
+const filesOf = (n) => count(n, T('file', 'archivo'), T('files', 'archivos'));
 let sending = false;
 
 function show(step) {
@@ -89,7 +95,7 @@ function finish(good, title, text, next, again) {
   $('again').hidden = !again;
   show('end');
 }
-const unreachable = () => finish(false, 'No connection', 'This page is closed on your computer, or your phone is in another network. Open the QR code on your computer and scan it again.', false, false);
+const unreachable = () => finish(false, T('No connection', 'Sin conexión'), T('This page is closed on your computer, or your phone is in another network. Open the QR code on your computer and scan it again.', 'Esta página se cerró en tu computadora, o tu teléfono está en otra red. Abre el código QR en tu computadora y escanéalo otra vez.'), false, false);
 
 // The folders of WhatsApp Business have its name: "WhatsApp Business Images"
 function whichApp(files) {
@@ -180,8 +186,8 @@ async function check(files) {
   sending = true;
   stop = false;
   const total = files.length;
-  $('busyTitle').textContent = 'Preparing ' + count(total, 'file', 'files');
-  $('busyText').textContent = 'It takes a few seconds. Keep this page open and the screen on';
+  $('busyTitle').textContent = T('Preparing ', 'Preparando ') + filesOf(total);
+  $('busyText').textContent = T('It takes a few seconds. Keep this page open and the screen on', 'Tarda unos segundos. Deja esta página abierta y la pantalla encendida');
   setBar(null);
   $('stopWaiting').hidden = $('enough').hidden = true;
   show('busy');
@@ -200,9 +206,9 @@ async function check(files) {
         if (wanted.has(file.size)) matches.push(file);
         looked++;
         if (often()) {
-          $('busyTitle').textContent = 'Checking your files';
-          $('busyText').textContent = looked.toLocaleString() + ' of ' + total.toLocaleString() +
-            (found ? ', ' + found.toLocaleString() + ' recovered' : '') + '. Keep this page open';
+          $('busyTitle').textContent = T('Checking your files', 'Revisando tus archivos');
+          $('busyText').textContent = number(looked) + T(' of ', ' de ') + number(total) +
+            (found ? ', ' + number(found) + T(' recovered', ' recuperados') : '') + T('. Keep this page open', '. Deja esta página abierta');
           setBar(looked / total);
           report({ stage: 'checking', done: looked, total });
           await pause();
@@ -217,8 +223,8 @@ async function check(files) {
       let next = 0, finished = 0;
       const progress = () => {
         const part = Math.min(1, loaded.reduce((a, b) => a + b, 0) / bytes), now = Math.min(finished + 1, matches.length);
-        $('busyTitle').textContent = 'Sending ' + now.toLocaleString() + ' of ' + matches.length.toLocaleString();
-        $('busyText').textContent = Math.round(part * 100) + '%. Keep this page open';
+        $('busyTitle').textContent = T('Sending ', 'Enviando ') + number(now) + T(' of ', ' de ') + number(matches.length);
+        $('busyText').textContent = Math.round(part * 100) + T('%. Keep this page open', '%. Deja esta página abierta');
         setBar(part);
         if (often()) report({ stage: 'sending', done: now, total: matches.length });
       };
@@ -249,10 +255,10 @@ async function check(files) {
 
     await report({ stage: 'finished', checked: looked, business: whichApp(files) });
     if (found > 0) {
-      const left = state.missing > 0 ? ' ' + count(state.missing, 'file is', 'files are') + ' still missing.' : ' Nothing is missing now.';
-      finish(true, 'Done', count(found, 'file', 'files') + ' recovered.' + left, true, state.missing > 0);
+      const left = state.missing > 0 ? ' ' + T(count(state.missing, 'file is', 'files are') + ' still missing.', count(state.missing, 'archivo sigue', 'archivos siguen') + ' faltando.') : T(' Nothing is missing now.', ' Ya no falta nada.');
+      finish(true, T('Done', 'Listo'), filesOf(found) + T(' recovered.', found === 1 ? ' recuperado.' : ' recuperados.') + left, true, state.missing > 0);
     } else {
-      finish(false, 'Nothing found', 'None of the ' + count(looked, 'file', 'files') + ' checked is a missing one. Your phone may no longer have them.', true, true);
+      finish(false, T('Nothing found', 'No se encontró nada'), T('None of the ' + filesOf(looked) + ' checked is a missing one. Your phone may no longer have them.', 'Entre ' + filesOf(looked) + ' no está ninguno de los que faltan. Quizá tu teléfono ya no los tiene.'), true, true);
     }
     navigator.vibrate?.(found > 0 ? 200 : 60);
   } catch {
@@ -270,8 +276,8 @@ $('enough').addEventListener('click', () => { stop = true; $('enough').hidden = 
 let choosing = false;
 function backFromPicker() {
   if (!choosing || sending || document.hidden) return;
-  $('busyTitle').textContent = 'Reading the folder';
-  $('busyText').textContent = 'With thousands of files it can take a minute or two, also after you accept. It has not stopped';
+  $('busyTitle').textContent = T('Reading the folder', 'Leyendo la carpeta');
+  $('busyText').textContent = T('With thousands of files it can take a minute or two, also after you accept. It has not stopped', 'Con miles de archivos puede tardar un minuto o dos, también después de aceptar. No se ha detenido');
   setBar(null);
   $('stopWaiting').hidden = false;
   show('busy');
@@ -287,26 +293,26 @@ for (const id of ['folder', 'files']) {
 $('again').addEventListener('click', () => { refresh(); show('choose'); });
 // Name of each kind, one and many, and of its folders inside Media
 const KINDS = {
-  image: ['photo', 'photos', /WhatsApp (Business )?Images/], video: ['video', 'videos', /WhatsApp (Business )?(Video|Animated Gifs)/],
-  voice: ['voice note', 'voice notes', /WhatsApp (Business )?Voice Notes/], audio: ['audio file', 'audio files', /WhatsApp (Business )?Audio/],
-  document: ['document', 'documents', /WhatsApp (Business )?Documents/], sticker: ['sticker', 'stickers', /WhatsApp (Business )?.*Stickers/],
+  image: [T('photo', 'foto'), T('photos', 'fotos'), /WhatsApp (Business )?Images/], video: ['video', 'videos', /WhatsApp (Business )?(Video|Animated Gifs)/],
+  voice: [T('voice note', 'nota de voz'), T('voice notes', 'notas de voz'), /WhatsApp (Business )?Voice Notes/], audio: [T('audio file', 'audio'), T('audio files', 'audios'), /WhatsApp (Business )?Audio/],
+  document: [T('document', 'documento'), T('documents', 'documentos'), /WhatsApp (Business )?Documents/], sticker: ['sticker', 'stickers', /WhatsApp (Business )?.*Stickers/],
 };
-const listed = (items) => items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
+const listed = (items) => items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + T(' and ', ' y ') + items[items.length - 1];
 
 function describe(state) {
   const kinds = Object.entries(state.kinds || {}).filter(([kind]) => KINDS[kind]).sort((a, b) => b[1] - a[1]);
   const total = kinds.reduce((sum, [, n]) => sum + n, 0);
   if (total === state.missing && total > 0) {
-    $('intro').textContent = listed(kinds.map(([kind, n]) => count(n, KINDS[kind][0], KINDS[kind][1]))) + (total === 1 ? ' is' : ' are') + ' missing in your export.';
+    $('intro').textContent = listed(kinds.map(([kind, n]) => count(n, KINDS[kind][0], KINDS[kind][1]))) + T((total === 1 ? ' is' : ' are') + ' missing in your export.', (total === 1 ? ' falta' : ' faltan') + ' en tu exportación.');
   } else {
-    $('intro').textContent = count(state.missing, 'file is', 'files are') + ' missing in your export.';
+    $('intro').textContent = T(count(state.missing, 'file is', 'files are') + ' missing in your export.', count(state.missing, 'archivo falta', 'archivos faltan') + ' en tu exportación.');
   }
 }
 
 function refresh() {
   needed().then((state) => {
     if (typeof state.business === 'boolean') {
-      $('where').textContent = 'Go to this folder:';
+      $('where').textContent = T('Go to this folder:', 'Ve a esta carpeta:');
       $('normal').hidden = state.business;
       $('business').hidden = !state.business;
     }

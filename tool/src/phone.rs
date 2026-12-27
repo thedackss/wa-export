@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 
+use crate::lang::lang;
 use crate::recover::{FileHash, MissingFiles};
 
 /// Where the platform the phone reported when linking is saved.
@@ -218,7 +219,7 @@ async fn page<F: Fn(PhoneEvent)>(State(shared): SharedState<F>) -> impl IntoResp
                 "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
             ),
         ],
-        include_str!("phone.html"),
+        include_str!("phone.html").replace("__LANG__", lang().code()),
     )
 }
 
