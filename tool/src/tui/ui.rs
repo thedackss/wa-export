@@ -65,7 +65,13 @@ fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
         Connection::Online => Span::raw("Connected").fg(ACCENT),
         Connection::Failed(_) => Span::raw("Not connected").red(),
     };
-    let title = Line::from(vec![Span::raw(" wa-export").bold().fg(ACCENT), dim("  by zar.software")]);
+    // A letter that looks like the zar logo: the emoji has a different width in each terminal
+    let title = Line::from(vec![
+        Span::raw(" wa-export").bold().fg(ACCENT),
+        dim("  by "),
+        Span::raw("\u{3df} ").yellow(),
+        dim("zar.software"),
+    ]);
     frame.render_widget(title, area);
     frame.render_widget(Line::from(vec![status, Span::raw(" ")]).right_aligned(), area);
 }
@@ -595,7 +601,8 @@ mod tests {
                 .map(|i| crate::tui::app::tests::chat(&format!("Chat-{i}-"), &format!("52{i:03}"), i > 30))
                 .collect(),
         );
-        assert!(screen(&app, 80, 20).contains("Chat-0-"));
+        let shown = screen(&app, 80, 20);
+        assert!(shown.contains("Chat-0-") && shown.contains("by \u{3df} zar.software"));
         for _ in 0..49 {
             press(&mut app, KeyCode::Down);
         }
