@@ -50,7 +50,7 @@ Before exporting it asks whether to:
 - include photos, audio and files,
 - turn voice notes, audio and videos into text, on this computer or on your server (offered when `TRANSCRIBE_URL` is set).
 
-Transcribing videos also needs `ffmpeg` in `PATH`, or next to the program.
+Transcribing videos on a server also needs `ffmpeg` in `PATH`, or next to the program.
 
 ## Other Ways to Build It
 
@@ -65,7 +65,7 @@ cargo xwin build --release --target x86_64-pc-windows-msvc
 # target/x86_64-pc-windows-msvc/release/wa-export.exe
 ```
 
-Run it in Windows Terminal. For video transcription, install `ffmpeg` with `winget install Gyan.FFmpeg`.
+Run it in Windows Terminal.
 
 ### Docker (includes `ffmpeg`)
 
@@ -122,7 +122,7 @@ Files are matched by their content (SHA-256), so names and dates do not matter a
 
 About the page for the phone:
 
-- The phone has to reach this computer through the network. If the address shown is not the right one, set `WA_EXPORT_ADDRESS` to another IP of this computer.
+- The phone has to reach this computer through the network. With a VPN or several networks, press Right to try another address, or set `WA_EXPORT_ADDRESS` to the right IP of this computer.
 - It only sends files whose size matches a missing one, straight to this computer and not through the internet. The connection is plain HTTP, so use a network you trust.
 - The address has a random secret and works only while the QR screen is open.
 
@@ -130,9 +130,9 @@ iPhones do not give access to the folder of WhatsApp.
 
 ## Transcribing on This Computer (CPU)
 
-No GPU server needed; the audio never leaves the computer. In the app, set "Turn audio into text" to "On this computer". The first time it asks before downloading the tool (about 400 MB, into `data/whisper-env`) and the speech model (145 MB to 1.5 GB depending on the quality).
+No GPU server needed; the audio never leaves the computer. In the app, set "Turn audio into text" to "On this computer". The first time it shows what it has to download and from where, and asks before starting: the tool (about 530 MB on disk), the speech model (145 MB to 1.5 GB, depending on the quality) and, if you have an NVIDIA graphics card, its libraries (about 1.9 GB), which make it much faster. Nothing has to be installed before: everything goes into `data/whisper`.
 
-It needs [uv](https://docs.astral.sh/uv/) or Python with the `venv` module. Once installed, the commands use it too:
+Once installed, the commands use it too:
 
 ```bash
 wa-export export "Alice" --transcribe local --local-model small --language es
@@ -226,7 +226,7 @@ This does not unlink the device on WhatsApp's side: remove it on your phone too,
 
 - `data/session.sqlite` holds the keys of the linked device. Anyone with this file can read your WhatsApp: do not share it or commit it.
 - `data/store.sqlite` holds the saved messages and transcripts.
-- `data/whisper-env` holds the transcription tool, if you installed it. You can delete it at any time.
+- `data/whisper` holds the transcription tool, if you installed it. You can delete it at any time.
 - `exports/` holds the exported chats, unencrypted.
 
 Use `--data-dir PATH` to keep `data/` somewhere else.
