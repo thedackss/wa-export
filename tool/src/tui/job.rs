@@ -80,13 +80,16 @@ impl JobRequest {
             let audio: Vec<_> =
                 messages.into_iter().filter(|m| m.has_media && m.kind.is_transcribable()).collect();
             let folder = self.config.out_dir.join(build_export_folder_name(chat));
+            let mut known_errors = self.store.gone_media(&chat.jid).unwrap_or_default();
+            known_errors.extend(self.known_errors.clone());
             let files =
                 download_chat_media(
                     &audio,
                     &folder,
                     self.session.as_ref(),
-                    &self.known_errors,
-                    4,
+                    &self.store,
+                    &known_errors,
+                    6,
                     |_, _| {},
                 )
                 .await;

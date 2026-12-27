@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -174,6 +174,13 @@ impl WaStore {
                 created_at INTEGER NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS gone_media (
+                chat_jid TEXT NOT NULL,
+                msg_id TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                PRIMARY KEY (chat_jid, msg_id)
+            );
+
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
@@ -184,6 +191,33 @@ impl WaStore {
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
+    }
+
+    /// Remembers a file that neither WhatsApp nor the phone can give any more.
+    pub fn mark_media_gone(&self, message: &StoredMessage, reason: &str) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "INSERT OR REPLACE INTO gone_media (chat_jid, msg_id, reason) VALUES (?1, ?2, ?3)",
+            params![message.chat_jid, message.msg_id, reason],
+        )?;
+        Ok(())
+    }
+
+    /// Why each of those files of a chat cannot be downloaded, by message.
+    pub fn gone_media(&self, chat_jid: &str) -> Result<HashMap<String, String>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT msg_id, reason FROM gone_media WHERE chat_jid IN ({CHAT_ALIASES_SQL})"
+        ))?;
+        let rows = stmt.query_map(params![normalize_jid(chat_jid)], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Another phone may have the files that the previous one did not.
+    pub fn forget_gone_media(&self) -> Result<()> {
+        self.conn.lock().unwrap().execute("DELETE FROM gone_media", [])?;
+        Ok(())
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
@@ -553,7 +587,8 @@ impl WaStore {
             };
             let display_name = chat_name
                 .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
+                // WhatsApp sends some hidden numbers as a name: +52\u{2219}\u{2219}\u{2219}61
+                .filter(|s| !s.is_empty() && !s.contains('\u{2219}'))
                 .unwrap_or_else(|| {
                     if is_group {
                         jid.split('@').next().unwrap_or(&jid).to_string()

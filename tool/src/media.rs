@@ -8,7 +8,8 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::types::{MessageKind, StoredMessage};
-use crate::whatsapp::WhatsAppSession;
+use crate::store::WaStore;
+use crate::whatsapp::{Gone, WhatsAppSession};
 
 pub fn extension_for_mime(
     mime: Option<&str>,
@@ -141,6 +142,28 @@ pub struct MediaDownloadResult {
     pub error: Option<String>,
 }
 
+impl MediaDownloadResult {
+    fn saved(path: PathBuf, filename: String, size: u64) -> Self {
+        Self {
+            absolute_path: Some(path),
+            relative_path: Some(format!("media/{filename}")),
+            filename: Some(filename),
+            size_bytes: Some(size),
+            error: None,
+        }
+    }
+
+    fn failed(error: String) -> Self {
+        Self {
+            absolute_path: None,
+            relative_path: None,
+            filename: None,
+            size_bytes: None,
+            error: Some(error),
+        }
+    }
+}
+
 /// Existing files are reused by later exports, so an interrupted write must never leave a
 /// partial file under the final name.
 fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -153,10 +176,13 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     res
 }
 
+/// Downloads the files of the messages that are not in the export yet. Files whose reason in
+/// `known_errors` is already known are not tried. Progress only counts what is tried.
 pub async fn download_chat_media<F>(
     messages: &[StoredMessage],
     export_dir: &Path,
     session: Option<&Arc<WhatsAppSession>>,
+    store: &WaStore,
     known_errors: &HashMap<String, String>,
     concurrency: usize,
     on_progress: F,
@@ -164,15 +190,30 @@ pub async fn download_chat_media<F>(
 where
     F: Fn(usize, usize) + Send + Sync + 'static,
 {
-    let media_msgs: Vec<StoredMessage> = messages.iter().filter(|m| m.has_media).cloned().collect();
-    let total = media_msgs.len();
+    let media_dir = export_dir.join("media");
     let mut results = HashMap::new();
+    let mut pending = Vec::new();
+    for msg in messages.iter().filter(|m| m.has_media) {
+        let filename = build_media_filename(msg);
+        let path = media_dir.join(&filename);
+        let known = known_errors.get(&msg.msg_id);
+        let result = match fs::metadata(&path) {
+            Ok(meta) if meta.len() > 0 => MediaDownloadResult::saved(path, filename, meta.len()),
+            _ if known.is_some() => MediaDownloadResult::failed(known.cloned().unwrap_or_default()),
+            _ => {
+                pending.push((msg.clone(), path, filename));
+                continue;
+            }
+        };
+        results.insert(msg.msg_id.clone(), result);
+    }
+
+    let total = pending.len();
     if total == 0 {
         return results;
     }
-
-    let media_dir = export_dir.join("media");
     let _ = fs::create_dir_all(&media_dir);
+    on_progress(0, total);
 
     let sem = Arc::new(Semaphore::new(concurrency.max(1)));
     let on_progress = Arc::new(on_progress);
@@ -180,88 +221,94 @@ where
     // Dropped with this future, which stops the downloads if the export is cancelled
     let mut tasks = JoinSet::new();
 
-    for msg in media_msgs {
+    for (msg, path, filename) in pending {
         let sem = Arc::clone(&sem);
-        let media_dir = media_dir.clone();
         let session = session.cloned();
+        let store = store.clone();
         let on_progress = Arc::clone(&on_progress);
         let completed = Arc::clone(&completed);
-        let known_error = known_errors.get(&msg.msg_id).cloned();
 
         tasks.spawn(async move {
             let _permit = sem.acquire().await.expect("semaphore closed");
-            let filename = build_media_filename(&msg);
-            let abs_path = media_dir.join(&filename);
-            let rel_path = format!("media/{filename}");
-
-            let res = if let Ok(meta) = fs::metadata(&abs_path)
-                && meta.len() > 0
-            {
-                MediaDownloadResult {
-                    absolute_path: Some(abs_path),
-                    relative_path: Some(rel_path),
-                    filename: Some(filename),
-                    size_bytes: Some(meta.len()),
-                    error: None,
-                }
-            } else if known_error.is_some() {
-                MediaDownloadResult {
-                    absolute_path: None,
-                    relative_path: None,
-                    filename: None,
-                    size_bytes: None,
-                    error: known_error,
-                }
-            } else if let Some(sess) = session {
-                match sess.download_media(&msg).await {
-                    Ok(bytes) => {
-                        let size = bytes.len() as u64;
-                        match write_atomically(&abs_path, &bytes) {
-                            Ok(()) => MediaDownloadResult {
-                                absolute_path: Some(abs_path),
-                                relative_path: Some(rel_path),
-                                filename: Some(filename),
-                                size_bytes: Some(size),
-                                error: None,
-                            },
-                            Err(e) => MediaDownloadResult {
-                                absolute_path: None,
-                                relative_path: None,
-                                filename: None,
-                                size_bytes: None,
-                                error: Some(format!("write failed: {e}")),
-                            },
-                        }
-                    }
-                    Err(e) => MediaDownloadResult {
-                        absolute_path: None,
-                        relative_path: None,
-                        filename: None,
-                        size_bytes: None,
-                        error: Some(e.to_string()),
+            let result = match session {
+                None => MediaDownloadResult::failed(
+                    "Offline mode: media file not cached locally".to_string(),
+                ),
+                Some(session) => match session.download_media(&msg).await {
+                    Ok(bytes) => match write_atomically(&path, &bytes) {
+                        Ok(()) => MediaDownloadResult::saved(path, filename, bytes.len() as u64),
+                        Err(e) => MediaDownloadResult::failed(format!("write failed: {e}")),
                     },
-                }
-            } else {
-                MediaDownloadResult {
-                    absolute_path: None,
-                    relative_path: None,
-                    filename: None,
-                    size_bytes: None,
-                    error: Some("Offline mode: media file not cached locally".to_string()),
-                }
+                    Err(e) => {
+                        // Saved right away: a cancelled export keeps what it learned
+                        if e.is::<Gone>() {
+                            let _ = store.mark_media_gone(&msg, &e.to_string());
+                        }
+                        MediaDownloadResult::failed(e.to_string())
+                    }
+                },
             };
-
             let done = completed.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             on_progress(done, total);
-            (msg.msg_id, res)
+            (msg.msg_id, result)
         });
     }
 
     while let Some(finished) = tasks.join_next().await {
-        if let Ok((id, res)) = finished {
-            results.insert(id, res);
+        if let Ok((id, result)) = finished {
+            results.insert(id, result);
         }
     }
 
     results
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    #[tokio::test]
+    async fn only_tries_files_that_are_neither_here_nor_gone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = WaStore::open_in_memory().unwrap();
+        let message = |id: &str| StoredMessage {
+            chat_jid: "1@lid".into(),
+            msg_id: id.into(),
+            sender_jid: None,
+            push_name: None,
+            from_me: false,
+            timestamp: 1700000000,
+            kind: MessageKind::Image,
+            text: None,
+            caption: None,
+            has_media: true,
+            media_mime: None,
+            media_filename: None,
+            media_seconds: None,
+            quoted_msg_id: None,
+            quoted_sender_jid: None,
+            quoted_text: None,
+            raw_proto: Vec::new(),
+        };
+        let messages = ["HERE", "GONE", "NEW"].map(message);
+        fs::create_dir_all(tmp.path().join("media")).unwrap();
+        fs::write(tmp.path().join("media").join(build_media_filename(&messages[0])), b"x").unwrap();
+        store.mark_media_gone(&messages[1], "the phone no longer has the file").unwrap();
+        let gone = store.gone_media("1@lid").unwrap();
+
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let progress = Arc::clone(&seen);
+        let results = download_chat_media(&messages, tmp.path(), None, &store, &gone, 4, move |d, t| {
+            progress.lock().unwrap().push((d, t));
+        })
+        .await;
+        assert_eq!(*seen.lock().unwrap(), [(0, 1), (1, 1)], "only the new one is tried");
+        assert_eq!(results["HERE"].size_bytes, Some(1));
+        assert_eq!(results["GONE"].error.as_deref(), Some("the phone no longer has the file"));
+        assert!(results["NEW"].error.is_some());
+
+        store.forget_gone_media().unwrap();
+        assert!(store.gone_media("1@lid").unwrap().is_empty());
+    }
 }

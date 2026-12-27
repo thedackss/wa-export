@@ -115,13 +115,16 @@ where
     fs::create_dir_all(&export_dir)?;
 
     // 1. Download media
+    let mut known_errors = store.gone_media(&chat.jid)?;
+    known_errors.extend(opts.known_errors.clone());
     let media_map: HashMap<String, MediaDownloadResult> = if opts.include_media {
         download_chat_media(
             &stored_messages,
             &export_dir,
             session,
-            &opts.known_errors,
-            4,
+            store,
+            &known_errors,
+            6,
             on_media_progress,
         )
         .await

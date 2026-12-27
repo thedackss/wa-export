@@ -36,6 +36,21 @@ pub struct SyncCounters {
     pub messages: usize,
 }
 
+const ONLY_ON_PHONE: &str = "only on the phone: WhatsApp did not send linked devices what is \
+    needed to download it, as with view-once photos";
+
+/// A file that asking again will not bring back.
+#[derive(Debug)]
+pub struct Gone(String);
+
+impl std::fmt::Display for Gone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Gone {}
+
 /// How long the phone gets to answer a request for older messages.
 const ON_DEMAND_TIMEOUT: Duration = Duration::from_secs(40);
 
@@ -306,6 +321,7 @@ impl WhatsAppSession {
                         }
                         Event::PairSuccess(paired) => {
                             state.check_saved(store.set_setting(PLATFORM_SETTING, &paired.platform));
+                            state.check_saved(store.forget_gone_media());
                             state.qr_expires_ms.store(0, Ordering::SeqCst);
                         }
                         Event::ClientOutdated(_) => {
@@ -529,6 +545,10 @@ impl WhatsAppSession {
             .context("failed to decode stored media protobuf")?;
         let media = extract_media_ref(&wa_msg)
             .ok_or_else(|| anyhow!("message {} has no downloadable media", msg.msg_id))?;
+        // Without these nothing can be opened, and the phone cannot be asked either
+        if media.media_key.is_none() || media.file_sha256.is_none() {
+            return Err(Gone(ONLY_ON_PHONE.to_string()).into());
+        }
 
         match self
             .client
@@ -541,7 +561,8 @@ impl WhatsAppSession {
                 self.download_reuploaded(msg, &media).await.map_err(|e| {
                     let first = first_err.to_string();
                     if first.contains("rejected the media reference") {
-                        anyhow!("expired on WhatsApp's servers, and {e:#}")
+                        let reason = format!("expired on WhatsApp's servers, and {e:#}");
+                        if e.is::<Gone>() { Gone(reason).into() } else { anyhow!(reason) }
                     } else {
                         anyhow!("{first} (asked the phone for a new copy: {e:#})")
                     }
@@ -575,7 +596,7 @@ impl WhatsAppSession {
         let direct_path = match answer {
             MediaRetryResult::Success { direct_path, .. } => direct_path,
             MediaRetryResult::NotFound => {
-                return Err(anyhow!("the phone no longer has the file"));
+                return Err(Gone("the phone no longer has the file".to_string()).into());
             }
             other => return Err(anyhow!("the phone could not upload it again: {other:?}")),
         };
@@ -589,7 +610,7 @@ impl WhatsAppSession {
                 // Some phones encrypt the copy with a new key and never tell linked devices,
                 // so nothing can open it: github.com/oxidezap/whatsapp-rust/issues/2133
                 Some(MediaDecryptionError::InvalidMac) => {
-                    anyhow!("the phone sent a copy locked with a key it does not share")
+                    Gone("the phone sent a copy locked with a key it does not share".to_string()).into()
                 }
                 Some(check) => anyhow!("the new copy from the phone is not valid: {check}"),
                 None => anyhow!("the phone's new copy could not be downloaded: {e}"),
