@@ -125,6 +125,7 @@ Files are matched by their content (SHA-256), so names and dates do not matter a
 
 About the page for the phone:
 
+- Keep the phone charging: its screen stays on until it finishes. If it turns off, what already arrived is kept: open the page again and choose the same folder.
 - The phone has to reach this computer through the network. With a VPN or several networks, press Right to try another address, or set `WA_EXPORT_ADDRESS` to the right IP of this computer.
 - It only sends files whose size matches a missing one, straight to this computer and not through the internet. The connection is plain HTTP, so use a network you trust.
 - The address has a random secret and works only while the QR screen is open.

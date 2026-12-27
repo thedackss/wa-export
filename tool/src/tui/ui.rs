@@ -200,7 +200,7 @@ fn draw_phone(frame: &mut Frame, app: &App, area: Rect) {
     if let Some(code) = phone.qr.as_deref().filter(|_| !phone.opened && phone.error.is_none()) {
         let lines = vec![
             Line::from(tr!("Scan this with your phone's camera (Android only)", "Escanéalo con la cámara de tu teléfono (solo Android)")).bold(),
-            Line::from(tr!("It has to be in the same network as this computer.", "Tiene que estar en la misma red que esta computadora.")),
+            Line::from(tr!("It has to be in the same network as this computer, and better plugged in.", "Conéctalo a la misma red que esta computadora, y de preferencia a su cargador.")),
             if phone.addresses > 1 {
                 let which = trf!("Address {} of {}", "Dirección {} de {}", phone.address + 1, phone.addresses);
                 Line::from(vec![
@@ -218,6 +218,17 @@ fn draw_phone(frame: &mut Frame, app: &App, area: Rect) {
     }
 
     let recovered = trf!("{} of {} files recovered", "{} de {} archivos recuperados", phone.recovered, phone.total);
+    // The same code again: the phone may have been turned off, and the link still works
+    if let Some(code) = phone.qr.as_deref().filter(|_| phone.is_lost()) {
+        let lines = vec![
+            Line::from(tr!("No news from your phone for over a minute", "Sin noticias de tu teléfono desde hace más de un minuto")).bold().yellow(),
+            Line::from(tr!("If it is still reading the folder, wait. If it turned off, scan this again.", "Si sigue leyendo la carpeta, espera. Si se apagó, vuelve a escanear esto.")),
+            if phone.recovered > 0 { Line::from(recovered) } else { Line::default() },
+            Line::from(dim(phone.url.clone())),
+            Line::default(),
+        ];
+        return draw_code(frame, area, lines, code);
+    }
     let (title, text, button) = if let Some(error) = &phone.error {
         (tr!("Cannot receive files", "No se pueden recibir archivos"), vec![Line::from(reason(error)).yellow()], tr!("Back", "Volver"))
     } else if let Some(checked) = phone.checked {
@@ -237,7 +248,12 @@ fn draw_phone(frame: &mut Frame, app: &App, area: Rect) {
         (tr!("Looking for the missing files", "Buscando los archivos faltantes"), vec![Line::from(checking), Line::from(recovered)], tr!("Esc: stop", "Esc: detener"))
     } else if phone.opened {
         let waiting = trf!("{} Follow the steps on your phone", "{} Sigue los pasos en tu teléfono", spinner(app));
-        (tr!("Your phone is connected", "Tu teléfono está conectado"), vec![Line::from(waiting)], tr!("Esc: back", "Esc: volver"))
+        let title = tr!("Your phone is connected", "Tu teléfono está conectado");
+        if phone.recovered > 0 {
+            (title, vec![Line::from(waiting), Line::from(recovered)], tr!("Finish the export", "Terminar la exportación"))
+        } else {
+            (title, vec![Line::from(waiting)], tr!("Esc: back", "Esc: volver"))
+        }
     } else {
         (tr!("Get missing files from your phone", "Traer archivos faltantes de tu teléfono"), vec![Line::from(tr!("Preparing", "Preparando"))], tr!("Esc: back", "Esc: volver"))
     };
@@ -809,6 +825,15 @@ mod tests {
         app.on_job(JobEvent::Phone(PhoneEvent::Sending { done: 3, total: 10 }));
         app.on_job(JobEvent::Phone(PhoneEvent::Recovered(2)));
         assert!(screen(&app, 80, 30).contains("Receiving 3 of 10"));
+        // It ran out of battery: what arrived is still there, and the same code works
+        app.phone.last_heard = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(90));
+        let shown = screen(&app, 80, 30);
+        for text in ["No news from your phone", "2 of 10 files recovered", &url, "finish the export"] {
+            assert!(shown.contains(text), "{text}\n{shown}");
+        }
+        app.on_job(JobEvent::Phone(PhoneEvent::Opened));
+        let shown = screen(&app, 80, 30);
+        assert!(shown.contains("Follow the steps") && shown.contains("[ Finish the export ]"));
         app.on_job(JobEvent::Phone(PhoneEvent::Finished { checked: 333, business: None }));
         let shown = screen(&app, 80, 30);
         assert!(shown.contains("2 of 10 files recovered") && shown.contains("[ Finish the export ]"));

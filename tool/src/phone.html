@@ -46,6 +46,7 @@
     </li>
     <li data-es="Toca <b>Usar esta carpeta</b> y permite el acceso. Tu navegador quizá diga que va a subir todo, pero solo se envían los archivos que pueden coincidir, directo a tu computadora.">Tap <b>Use this folder</b> and allow it. Your browser may say it uploads everything, but only files that can match are sent, straight to your computer.</li>
   </ol>
+  <p data-es="<b>Deja tu teléfono cargando:</b> la pantalla se queda encendida hasta terminar, y con miles de archivos tarda varios minutos."><b>Keep your phone charging:</b> its screen stays on until it finishes, and with thousands of files that takes several minutes.</p>
   <label class="button"><input type="file" id="folder" webkitdirectory multiple /><span data-es="Elegir carpeta">Choose folder</span></label>
   <p data-es="Si tu teléfono no permite esa carpeta, elige tú los archivos:">If your phone does not allow that folder, choose the files yourself:</p>
   <label class="button second"><input type="file" id="files" multiple /><span data-es="Elegir archivos">Choose files</span></label>
@@ -320,6 +321,8 @@ function refresh() {
   }, unreachable);
 }
 refresh();
+// So the computer knows if the phone turns off
+setInterval(() => report({ stage: 'here' }), 5000);
 </script>
 </body>
 </html>

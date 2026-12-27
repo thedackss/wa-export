@@ -48,6 +48,8 @@ impl PhoneApp {
 pub enum PhoneEvent {
     Ready { url: String },
     Opened,
+    /// The page is still open. Phones pause it while they read a big folder.
+    Here,
     Checking { done: usize, total: usize },
     Sending { done: usize, total: usize },
     /// Files recovered so far.
@@ -244,6 +246,7 @@ async fn sizes<F>(State(shared): SharedState<F>) -> Response {
 #[derive(serde::Deserialize)]
 #[serde(tag = "stage", rename_all = "lowercase")]
 enum PhoneStatus {
+    Here,
     Checking { done: usize, total: usize },
     Sending { done: usize, total: usize },
     Finished { checked: usize, business: Option<bool> },
@@ -256,6 +259,7 @@ async fn status<F: Fn(PhoneEvent)>(State(shared): SharedState<F>, body: Body) ->
         return StatusCode::GONE;
     }
     (shared.send)(match status {
+        PhoneStatus::Here => PhoneEvent::Here,
         PhoneStatus::Checking { done, total } => PhoneEvent::Checking { done, total },
         PhoneStatus::Sending { done, total } => PhoneEvent::Sending { done, total },
         PhoneStatus::Finished { checked, business } => PhoneEvent::Finished { checked, business },
@@ -394,6 +398,9 @@ mod tests {
         assert_eq!(upload(b"the voice").await.0, 400, "no longer missing");
         assert_eq!(std::fs::read_dir(&uploads).unwrap().count(), 0, "nothing left behind");
 
+        let report = http.post(format!("{url}/status")).body(r#"{"stage":"here"}"#);
+        assert_eq!(report.send().await.unwrap().status().as_u16(), 204);
+        assert!(matches!(rx.recv().await, Some(PhoneEvent::Here)));
         let report = http.post(format!("{url}/status")).body(r#"{"stage":"finished","checked":333}"#);
         assert_eq!(report.send().await.unwrap().status().as_u16(), 204);
         assert!(matches!(rx.recv().await, Some(PhoneEvent::Finished { checked: 333, business: None })));

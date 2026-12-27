@@ -64,6 +64,10 @@ pub enum DoneButton {
     Back,
 }
 
+/// Without any sign of the phone for this long, it may be off. Reading a folder with
+/// thousands of files can also keep the page quiet for a while.
+const PHONE_PATIENCE: Duration = Duration::from_secs(60);
+
 #[derive(Default)]
 pub struct PhoneState {
     /// Which address of this computer is shown, and how many there are.
@@ -79,6 +83,16 @@ pub struct PhoneState {
     /// Files the phone looked at, once it went through them.
     pub checked: Option<usize>,
     pub error: Option<String>,
+    pub last_heard: Option<Instant>,
+}
+
+impl PhoneState {
+    /// It opened the page and disappeared before finishing.
+    pub fn is_lost(&self) -> bool {
+        self.checked.is_none()
+            && self.error.is_none()
+            && self.last_heard.is_some_and(|last| last.elapsed() >= PHONE_PATIENCE)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -444,12 +458,20 @@ impl App {
 
     fn on_phone(&mut self, event: PhoneEvent) {
         let phone = &mut self.phone;
+        if !matches!(event, PhoneEvent::Ready { .. }) {
+            phone.last_heard = Some(Instant::now());
+        }
         match event {
             PhoneEvent::Ready { url } => {
                 phone.qr = render_terminal_qr(&url).ok();
                 phone.url = url;
             }
-            PhoneEvent::Opened => phone.opened = true,
+            PhoneEvent::Opened => {
+                phone.opened = true;
+                // Opened again: whatever it was doing starts over
+                (phone.checking, phone.sending, phone.checked) = (None, None, None);
+            }
+            PhoneEvent::Here => {}
             PhoneEvent::Checking { done, total } => {
                 phone.checked = None;
                 phone.sending = None;
@@ -926,6 +948,31 @@ pub mod tests {
         app.row = app.choices.rows().len();
         press(&mut app, KeyCode::Enter);
         assert!(app.known_errors.is_empty() && app.so_far.is_none());
+    }
+
+    #[test]
+    fn notices_when_the_phone_disappears() {
+        let mut app = app(true);
+        app.on_receiving(5);
+        app.on_job(JobEvent::Phone(PhoneEvent::Ready { url: "http://192.168.0.10/a".to_string() }));
+        assert!(!app.phone.is_lost(), "nobody opened the page yet");
+        let long_ago = Instant::now().checked_sub(PHONE_PATIENCE).unwrap();
+        app.on_job(JobEvent::Phone(PhoneEvent::Opened));
+        app.on_job(JobEvent::Phone(PhoneEvent::Checking { done: 900, total: 13000 }));
+        assert!(!app.phone.is_lost());
+        app.phone.last_heard = Some(long_ago);
+        assert!(app.phone.is_lost());
+        app.on_job(JobEvent::Phone(PhoneEvent::Here));
+        assert!(!app.phone.is_lost() && app.phone.checking.is_some());
+
+        // The page was opened again after the phone was off
+        app.phone.last_heard = Some(long_ago);
+        app.on_job(JobEvent::Phone(PhoneEvent::Opened));
+        assert!(!app.phone.is_lost() && app.phone.checking.is_none());
+
+        app.on_job(JobEvent::Phone(PhoneEvent::Finished { checked: 9, business: None }));
+        app.phone.last_heard = Some(long_ago);
+        assert!(!app.phone.is_lost(), "it can be turned off when it is done");
     }
 
     #[test]
