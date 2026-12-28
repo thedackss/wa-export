@@ -71,6 +71,8 @@ const en = {
   guide: 'Full guide and other ways to install it',
   footer: 'Not affiliated with WhatsApp or Meta.',
   madeBy: 'Made by',
+  copy: 'Copy the command',
+  copied: 'Copied',
   missing: {
     title: 'Page not found',
     bubble: 'This page was deleted',
@@ -142,6 +144,8 @@ const es: typeof en = {
   guide: 'Guía completa y otras formas de instalarla',
   footer: 'Sin relación con WhatsApp ni Meta.',
   madeBy: 'Hecho por',
+  copy: 'Copiar el comando',
+  copied: 'Copiado',
   missing: {
     title: 'Página no encontrada',
     bubble: 'Se eliminó esta página',

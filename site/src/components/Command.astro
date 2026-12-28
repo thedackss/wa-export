@@ -1,0 +1,46 @@
+---
+interface Props { text: string; copy: string; copied: string }
+const { text, copy, copied } = Astro.props;
+---
+<div class="command">
+  <code>{text}</code>
+  <button type="button" title={copy} aria-label={copy} data-copy={text} data-copied={copied}>
+    <svg class="sheets" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="8.500" y="8.500" width="11.500" height="11.500" rx="2.500" /><path d="M15.500 5.500A2 2 0 0 0 13.500 4H6a2 2 0 0 0-2 2v7.500a2 2 0 0 0 1.500 2" /></svg>
+    <svg class="done" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m5 12.500 4.500 4.500L19 7.500" /></svg>
+  </button>
+  <span class="status" role="status"></span>
+</div>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+    const status = button.parentElement!.querySelector('.status')!;
+    let timer = 0;
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy!);
+      } catch {
+        // Not allowed here: leave it selected, ready for Ctrl+C
+        getSelection()?.selectAllChildren(button.parentElement!.querySelector('code')!);
+        return;
+      }
+      button.classList.add('copied');
+      status.textContent = button.dataset.copied!;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        button.classList.remove('copied');
+        status.textContent = '';
+      }, 2000);
+    });
+  }
+</script>
+
+<style>
+  .command { position: relative; display: flex; align-items: center; max-width: 100%; background: var(--bg); border-radius: 5px; }
+  code { flex: 1; min-width: 0; font: 400 .8125rem/1.6 var(--mono); font-variant-ligatures: none; padding: .625rem 0 .625rem .75rem; overflow-wrap: anywhere; }
+  button { flex: none; width: 2.75rem; min-height: 2.75rem; align-self: stretch; display: grid; place-items: center; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--soft); cursor: pointer; }
+  button:hover { color: var(--ink); }
+  svg { grid-area: 1 / 1; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .done, .copied .sheets { visibility: hidden; }
+  .copied .done { visibility: visible; color: var(--ink); stroke-width: 2.4; }
+  .status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
