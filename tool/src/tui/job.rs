@@ -39,6 +39,8 @@ pub enum JobEvent {
     Chat { index: usize, name: String },
     /// A step without a known length.
     Step(String),
+    /// Only for the log.
+    Log(String),
     Progress { label: &'static str, done: usize, total: usize },
     Download(Download),
     Finished(Summary),
@@ -145,6 +147,14 @@ pub async fn run(mut request: JobRequest, send: impl Fn(JobEvent) + Clone + Send
     }
 
     export(&request, &send, &mut summary).await;
+    if let Some(device) = request.config.transcribe.worker.device() {
+        let model = &request.config.transcribe.local_model;
+        send(JobEvent::Log(match (device.graphics_card, device.problem) {
+            (true, _) => format!("transcribed with {model} on the graphics card"),
+            (false, None) => format!("transcribed with {model} on the processor, no graphics card found"),
+            (false, Some(e)) => format!("transcribed with {model} on the processor, the graphics card failed: {e}"),
+        }));
+    }
     // The speech model takes a lot of memory
     request.config.transcribe.worker.stop().await;
     if request.include_media {

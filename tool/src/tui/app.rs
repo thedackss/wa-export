@@ -425,6 +425,7 @@ impl App {
                 self.progress =
                     Progress { chat_index: index, chat_name: name, ..Progress::default() };
             }
+            JobEvent::Log(_) => {}
             JobEvent::Step(step) => {
                 self.progress = Progress {
                     chat_index: self.progress.chat_index,

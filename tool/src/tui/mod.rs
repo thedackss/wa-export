@@ -2,6 +2,7 @@
 
 mod app;
 mod job;
+mod log;
 mod ui;
 
 use std::path::PathBuf;
@@ -22,6 +23,7 @@ use crate::store::WaStore;
 use crate::whatsapp::{SessionEvent, WhatsAppSession};
 use app::{Action, App};
 use job::{JobEvent, JobRequest};
+use log::Log;
 
 pub enum Event {
     Terminal(TerminalEvent),
@@ -49,7 +51,9 @@ pub async fn run(config: AppConfig, store: WaStore, offline: bool) -> Result<()>
         }
     });
 
-    let mut runner = Runner { config, store, tx, connection: None, session: None, job: None, job_id: 0 };
+    let data_dir = config.store_db_path.parent().map(PathBuf::from).unwrap_or_default();
+    let log = Log::open(&data_dir);
+    let mut runner = Runner { log, config, store, tx, connection: None, session: None, job: None, job_id: 0 };
     app.phone_app = runner.phone_app();
     app.can_open = has_desktop();
     if !offline {
@@ -67,6 +71,7 @@ fn has_desktop() -> bool {
 }
 
 struct Runner {
+    log: Log,
     config: AppConfig,
     store: WaStore,
     tx: UnboundedSender<Event>,
@@ -104,6 +109,9 @@ impl Runner {
 
     /// Returns true when the user asked to quit.
     async fn handle(&mut self, app: &mut App, event: Event) -> Result<bool> {
+        if !matches!(event, Event::Job(id, _) if id != self.job_id) {
+            self.log.event(&event);
+        }
         match event {
             Event::Terminal(TerminalEvent::Key(key)) if key.kind != KeyEventKind::Release => {
                 let action = app.on_key(key);

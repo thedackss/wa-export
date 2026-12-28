@@ -243,6 +243,7 @@ In the private folder:
 - `session.sqlite` holds the keys of the linked device. Anyone with this file can read your WhatsApp: do not share it or commit it.
 - `store.sqlite` holds the saved messages and transcripts.
 - `whisper` holds the transcription tool, if you installed it. You can delete it at any time.
+- `log.txt` says how long each step took and what failed. It has only times and counts, without names, numbers or messages, so you can attach it when you report a problem.
 
 The exported chats are not encrypted.
 
