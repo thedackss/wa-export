@@ -9,7 +9,8 @@ docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/dist" -v wa-export-linux-build:
   -e CARGO_TARGET_DIR=/build/target -e CARGO_HOME=/build/cargo -w /src rust:1-bullseye \
   sh -c "cargo build --release --locked && install -o $(id -u) -g $(id -g) -m 755 /build/target/release/wa-export /dist/wa-export-linux"
 
-cargo xwin build --release --locked --target x86_64-pc-windows-msvc
+# Error messages have the paths of the source code: without the folder of whoever builds it
+RUSTFLAGS="--remap-path-prefix=$HOME=/build" cargo xwin build --release --locked --target x86_64-pc-windows-msvc
 cp "${CARGO_TARGET_DIR:-target}/x86_64-pc-windows-msvc/release/wa-export.exe" dist/wa-export-windows.exe
 
 # The installers check their download with this
