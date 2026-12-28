@@ -149,7 +149,7 @@ pub async fn run(mut request: JobRequest, send: impl Fn(JobEvent) + Clone + Send
     request.config.transcribe.worker.stop().await;
     if request.include_media {
         summary.missing =
-            MissingFiles::of_chats(&request.store, &request.config.out_dir, &request.chats)
+            MissingFiles::of_chats(&request.store, &request.config.out_dir, &request.chats, &summary.media_errors)
                 .map_or(0, |m| m.len());
     }
     if request.session.as_ref().is_some_and(|s| s.phone_is_silent()) {

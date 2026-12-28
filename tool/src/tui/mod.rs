@@ -228,7 +228,7 @@ impl Runner {
 
     fn receive_from_phone(&mut self, app: &mut App) -> Result<()> {
         self.stop_job();
-        let missing = MissingFiles::of_chats(&self.store, &self.config.out_dir, &app.target)?;
+        let missing = MissingFiles::of_chats(&self.store, &self.config.out_dir, &app.target, &app.summary.media_errors)?;
         app.on_receiving(missing.len());
         let (tx, id) = (self.tx.clone(), self.job_id);
         let send = move |event| {
@@ -246,7 +246,7 @@ impl Runner {
 
     fn search_folder(&mut self, app: &App, folder: PathBuf) -> Result<()> {
         self.stop_job();
-        let mut missing = MissingFiles::of_chats(&self.store, &self.config.out_dir, &app.target)?;
+        let mut missing = MissingFiles::of_chats(&self.store, &self.config.out_dir, &app.target, &app.summary.media_errors)?;
         let (tx, id) = (self.tx.clone(), self.job_id);
         self.job = Some(tokio::task::spawn_blocking(move || {
             let found = missing.find_in_folder(&folder).map_err(|e| format!("{e:#}"));

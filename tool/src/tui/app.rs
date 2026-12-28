@@ -479,7 +479,8 @@ impl App {
                 // Opened again: whatever it was doing starts over
                 (phone.checking, phone.sending, phone.checked) = (None, None, None);
             }
-            PhoneEvent::Here => {}
+            // Only for the log
+            PhoneEvent::Here | PhoneEvent::Back | PhoneEvent::Picked { .. } | PhoneEvent::Group { .. } => {}
             PhoneEvent::Checking { done, total } => {
                 phone.checked = None;
                 phone.sending = None;

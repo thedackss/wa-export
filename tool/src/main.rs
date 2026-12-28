@@ -399,7 +399,7 @@ async fn run_single_export(
 
     if let Some(folder) = media_folder.filter(|_| opts.include_media) {
         let mut missing =
-            MissingFiles::of_chats(store, &config.out_dir, std::slice::from_ref(chat))?;
+            MissingFiles::of_chats(store, &config.out_dir, std::slice::from_ref(chat), &Default::default())?;
         let wanted = missing.len();
         let found = missing.find_in_folder(folder)?;
         println!("Found {found} of {wanted} files in {}.", folder.display());

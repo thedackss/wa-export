@@ -160,7 +160,7 @@ function setBar(part) {
 const pause = () => new Promise((resolve) => setTimeout(resolve));
 
 // Splits the files by how likely they are, using only their names, which is instant: the
-// right kind from the right days, the right kind, and everything else.
+// right kind from the right days, without a day in the name, from other days, and other kinds.
 async function byLikelihood(files, state) {
   const folders = Object.keys(state.kinds).filter((kind) => KINDS[kind]).map((kind) => KINDS[kind][2]);
   const days = new Set();
@@ -169,18 +169,20 @@ async function byLikelihood(files, state) {
     // The phone may have got it a day apart
     for (const d of [-1, 0, 1]) days.add(new Date(date + d * 864e5).toISOString().slice(0, 10).replaceAll('-', ''));
   }
-  const groups = [[], [], []];
+  const groups = [[], [], [], []];
   for (let i = 0; i < files.length; i++) {
     const file = files[i], path = file.webkitRelativePath || '';
     const rightKind = !path || folders.some((folder) => folder.test(path));
     const day = /(20\d{6})/.exec(file.name);
-    groups[!rightKind ? 2 : day && days.has(day[1]) ? 0 : 1].push(file);
+    groups[!rightKind ? 3 : !day ? 1 : days.has(day[1]) ? 0 : 2].push(file);
     if (i % 1000 === 999) await pause();
   }
   return groups;
 }
 
 let stop = false;
+let pickedAt = 0;
+const seconds = (since) => since ? Math.round((Date.now() - since) / 1000) : 0;
 
 async function check(files) {
   if (sending) return;
@@ -246,9 +248,24 @@ async function check(files) {
       await Promise.all([sender(), sender(), sender()]);
     };
 
+    report({ stage: 'picked', files: total, seconds: seconds(pickedAt) });
+    let groupNumber = 0;
+    // The rest are files that the phone itself said it no longer has. If there was nothing
+    // else from the start, whoever chose the folder wants to look anyway
+    const mayHaveMore = state.hopeful > 0;
+    const enough = () => stop || state.missing === 0 || (mayHaveMore && state.hopeful === 0);
     for (const group of await byLikelihood(files, state)) {
-      if (stop || state.missing === 0) break;
-      await sendAll(await matching(group));
+      if (enough()) break;
+      const before = looked;
+      let matched = 0, checking = 0;
+      // In parts, so files arrive while the rest is checked
+      for (let i = 0; i < group.length && !enough(); i += 300) {
+        const start = Date.now(), matches = await matching(group.slice(i, i + 300));
+        checking += Date.now() - start;
+        matched += matches.length;
+        await sendAll(matches);
+      }
+      await report({ stage: 'group', group: ++groupNumber, files: looked - before, matches: matched, seconds: Math.round(checking / 1000) });
       state = await needed();
       // What follows is unlikely: let the person decide whether it is worth the wait
       $('enough').hidden = false;
@@ -256,7 +273,7 @@ async function check(files) {
 
     await report({ stage: 'finished', checked: looked, business: whichApp(files) });
     if (found > 0) {
-      const left = state.missing > 0 ? ' ' + T(count(state.missing, 'file is', 'files are') + ' still missing.', count(state.missing, 'archivo sigue', 'archivos siguen') + ' faltando.') : T(' Nothing is missing now.', ' Ya no falta nada.');
+      const left = state.missing > 0 ? ' ' + T(count(state.missing, 'file is', 'files are') + ' still missing.', count(state.missing, 'archivo sigue', 'archivos siguen') + ' faltando.') + (state.hopeful === 0 ? T(' Your phone said it no longer has them.', ' Tu teléfono dijo que ya no los tiene.') : '') : T(' Nothing is missing now.', ' Ya no falta nada.');
       finish(true, T('Done', 'Listo'), filesOf(found) + T(' recovered.', found === 1 ? ' recuperado.' : ' recuperados.') + left, true, state.missing > 0);
     } else {
       finish(false, T('Nothing found', 'No se encontró nada'), T('None of the ' + filesOf(looked) + ' checked is a missing one. Your phone may no longer have them.', 'Entre ' + filesOf(looked) + ' no está ninguno de los que faltan. Quizá tu teléfono ya no los tiene.'), true, true);
@@ -277,6 +294,8 @@ $('enough').addEventListener('click', () => { stop = true; $('enough').hidden = 
 let choosing = false;
 function backFromPicker() {
   if (!choosing || sending || document.hidden) return;
+  pickedAt ||= Date.now();
+  report({ stage: 'back' });
   $('busyTitle').textContent = T('Reading the folder', 'Leyendo la carpeta');
   $('busyText').textContent = T('With thousands of files it can take a minute or two, also after you accept. It has not stopped', 'Con miles de archivos puede tardar un minuto o dos, también después de aceptar. No se ha detenido');
   setBar(null);
@@ -287,7 +306,7 @@ addEventListener('focus', () => setTimeout(backFromPicker, 400));
 document.addEventListener('visibilitychange', () => setTimeout(backFromPicker, 400));
 $('stopWaiting').addEventListener('click', () => { choosing = false; show('choose'); });
 for (const id of ['folder', 'files']) {
-  $(id).addEventListener('click', () => { choosing = true; keepAwake(true); });
+  $(id).addEventListener('click', () => { choosing = true; pickedAt = 0; keepAwake(true); });
   $(id).addEventListener('cancel', () => { choosing = false; show('choose'); });
   $(id).addEventListener('change', (e) => { choosing = false; if (e.target.files.length) check(e.target.files); else show('choose'); });
 }

@@ -68,6 +68,16 @@ pub type Reporter = Arc<dyn Fn(SessionEvent) + Send + Sync>;
 pub const LOGGED_OUT: &str =
     "WhatsApp session was logged out. Run 'wa-export logout' and scan the QR code again.";
 
+/// How the reason starts when the file is no longer on the servers; what the phone did follows.
+pub const EXPIRED: &str = "expired on WhatsApp's servers, and ";
+const NOT_ON_PHONE: &str = "the phone no longer has the file";
+const PHONE_FAILED: &str = "the phone could not send it again";
+
+/// Whether the phone itself said that it cannot give the file, so looking there is useless.
+pub fn is_not_on_phone(reason: &str) -> bool {
+    reason.contains(NOT_ON_PHONE) || reason.contains(PHONE_FAILED)
+}
+
 #[derive(Debug, PartialEq)]
 pub enum BackfillEnd {
     /// Every requested batch was received; there may be more.
@@ -607,7 +617,7 @@ impl WhatsAppSession {
                 self.download_reuploaded(msg, &media).await.map_err(|e| {
                     let first = first_err.to_string();
                     if first.contains("rejected the media reference") {
-                        let reason = format!("expired on WhatsApp's servers, and {e:#}");
+                        let reason = format!("{EXPIRED}{e:#}");
                         if e.is::<Gone>() { Gone(reason).into() } else { anyhow!(reason) }
                     } else {
                         anyhow!("{first} (asked the phone for a new copy: {e:#})")
@@ -646,9 +656,9 @@ impl WhatsAppSession {
         let direct_path = match answer {
             MediaRetryResult::Success { direct_path, .. } => direct_path,
             MediaRetryResult::NotFound => {
-                return Err(Gone("the phone no longer has the file".to_string()).into());
+                return Err(Gone(NOT_ON_PHONE.to_string()).into());
             }
-            other => return Err(anyhow!("the phone could not upload it again: {other:?}")),
+            _ => return Err(anyhow!(PHONE_FAILED)),
         };
         let params =
             DownloadParams::reupload(direct_path, &key, sha, media.file_length, media.media_type)

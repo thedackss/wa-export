@@ -16,6 +16,7 @@ use crate::media::build_media_filename;
 use crate::parser::extract_media_ref;
 use crate::store::WaStore;
 use crate::types::{ChatSummary, MessageKind};
+use crate::whatsapp::is_not_on_phone;
 
 pub type FileHash = [u8; 32];
 
@@ -30,11 +31,20 @@ struct Wanted {
     kind: MessageKind,
     timestamp: i64,
     destinations: Vec<PathBuf>,
+    /// The phone did not say that it does not have it.
+    hopeful: bool,
 }
 
 impl MissingFiles {
-    pub fn of_chats(store: &WaStore, out_dir: &Path, chats: &[ChatSummary]) -> Result<Self> {
+    /// `errors` is why each message has no file, where that is known.
+    pub fn of_chats(
+        store: &WaStore,
+        out_dir: &Path,
+        chats: &[ChatSummary],
+        errors: &HashMap<String, String>,
+    ) -> Result<Self> {
         let mut missing = Self::default();
+        let mut hopeful = HashSet::new();
         for chat in chats {
             let folder = out_dir.join(build_export_folder_name(chat)).join("media");
             for msg in store.get_messages(&chat.jid, None, None)?.iter().filter(|m| m.has_media) {
@@ -48,8 +58,15 @@ impl MissingFiles {
                     && media.file_length > 0
                 {
                     missing.add(hash, media.file_length, msg.kind, msg.timestamp, path);
+                    // Enough with one: the same file can be in other messages
+                    if !errors.get(&msg.msg_id).is_some_and(|reason| is_not_on_phone(reason)) {
+                        hopeful.insert(hash);
+                    }
                 }
             }
+        }
+        for (hash, wanted) in &mut missing.files {
+            wanted.hopeful = hopeful.contains(hash);
         }
         Ok(missing)
     }
@@ -64,13 +81,18 @@ impl MissingFiles {
     ) {
         self.files
             .entry(hash)
-            .or_insert_with(|| Wanted { size, kind, timestamp, destinations: Vec::new() })
+            .or_insert_with(|| Wanted { size, kind, timestamp, destinations: Vec::new(), hopeful: true })
             .destinations
             .push(destination);
     }
 
     pub fn len(&self) -> usize {
         self.files.len()
+    }
+
+    /// How many the phone may still have.
+    pub fn hopeful(&self) -> usize {
+        self.files.values().filter(|wanted| wanted.hopeful).count()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -165,6 +187,7 @@ pub fn typed_path(text: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::StoredMessage;
 
     #[test]
     fn matches_by_content_and_leaves_the_folder_alone() {
@@ -192,6 +215,67 @@ mod tests {
         assert_eq!(fs::read_dir(&export).unwrap().count(), 2, "no partial files");
         assert!(phone.join("Voice Notes/202649/PTT-1.opus").exists());
         assert!(missing.find_in_folder(&tmp.path().join("nope")).is_err());
+    }
+
+    #[test]
+    fn knows_which_files_the_phone_may_still_have() {
+        let store = WaStore::open_in_memory().unwrap();
+        // "again" is the same file as "gone", sent another time
+        let messages: Vec<_> = [("gone", 1u8), ("again", 1), ("failed", 2), ("locked", 3), ("only gone", 4)]
+            .into_iter()
+            .map(|(id, content)| {
+                let mut image = wa::message::ImageMessage::default();
+                image.file_sha256 = Some(vec![content; 32].into());
+                image.file_length = Some(9);
+                let mut proto = wa::Message::default();
+                proto.image_message = Some(image).into();
+                StoredMessage {
+                    chat_jid: "1@lid".into(),
+                    msg_id: id.into(),
+                    sender_jid: None,
+                    push_name: None,
+                    from_me: false,
+                    timestamp: 1700000000,
+                    kind: MessageKind::Image,
+                    text: None,
+                    caption: None,
+                    has_media: true,
+                    media_mime: None,
+                    media_filename: None,
+                    media_seconds: None,
+                    quoted_msg_id: None,
+                    quoted_sender_jid: None,
+                    quoted_text: None,
+                    raw_proto: proto.encode_to_vec(),
+                }
+            })
+            .collect();
+        store.upsert_messages(&messages).unwrap();
+        let errors: HashMap<String, String> = [
+            ("gone", "expired on WhatsApp's servers, and the phone no longer has the file"),
+            ("again", "expired on WhatsApp's servers, and the phone did not answer in time"),
+            ("failed", "expired on WhatsApp's servers, and the phone could not send it again"),
+            ("locked", "the phone sent a copy locked with a key it does not share"),
+            ("only gone", "the phone no longer has the file"),
+        ]
+        .map(|(id, reason)| (id.to_string(), reason.to_string()))
+        .into();
+        let chat = ChatSummary {
+            jid: "1@lid".into(),
+            display_name: "Ana".into(),
+            phone_number: None,
+            is_group: false,
+            message_count: 5,
+            media_count: 5,
+            last_message_ts: 1700000000,
+            archived: false,
+            has_conversation: true,
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let find = |errors| MissingFiles::of_chats(&store, tmp.path(), std::slice::from_ref(&chat), errors).unwrap();
+        let missing = find(&errors);
+        assert_eq!((missing.len(), missing.hopeful()), (4, 2));
+        assert_eq!(find(&HashMap::new()).hopeful(), 4, "nothing is known: all may be there");
     }
 
     #[test]

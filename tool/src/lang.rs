@@ -91,10 +91,11 @@ pub(crate) use {tr, trf};
 
 /// Translates the reasons that are saved, always in English, with each file.
 pub fn reason(text: &str) -> String {
-    const REASONS: [(&str, &str); 14] = [
+    const REASONS: [(&str, &str); 15] = [
         ("expired on WhatsApp's servers, and", "WhatsApp ya los borró de sus servidores, y"),
         ("the phone no longer has the file", "el teléfono ya no los tiene"),
         ("the phone sent a copy locked with a key it does not share", "el teléfono envió una copia cifrada con una clave que no comparte"),
+        ("the phone could not send it again", "el teléfono no pudo enviarlos otra vez"),
         ("the phone did not answer in time", "el teléfono no respondió a tiempo"),
         ("the phone did not send a new copy", "el teléfono no envió otra copia"),
         (

@@ -50,6 +50,12 @@ pub enum PhoneEvent {
     Opened,
     /// The page is still open. Phones pause it while they read a big folder.
     Here,
+    /// The user came back from choosing a folder; the browser may still be reading it.
+    Back,
+    /// The user chose a folder, and how long the browser took to read it.
+    Picked { files: usize, seconds: u64 },
+    /// It checked one of the groups it makes, from most to least likely.
+    Group { group: usize, files: usize, matches: usize, seconds: u64 },
     Checking { done: usize, total: usize },
     Sending { done: usize, total: usize },
     /// Files recovered so far.
@@ -236,6 +242,7 @@ async fn sizes<F>(State(shared): SharedState<F>) -> Response {
     let body = serde_json::json!({
         "sizes": sizes,
         "missing": missing.len(),
+        "hopeful": missing.hopeful(),
         "kinds": missing.kinds(),
         "days": missing.days(),
         "business": shared.app.business,
@@ -247,6 +254,9 @@ async fn sizes<F>(State(shared): SharedState<F>) -> Response {
 #[serde(tag = "stage", rename_all = "lowercase")]
 enum PhoneStatus {
     Here,
+    Back,
+    Picked { files: usize, seconds: u64 },
+    Group { group: usize, files: usize, matches: usize, seconds: u64 },
     Checking { done: usize, total: usize },
     Sending { done: usize, total: usize },
     Finished { checked: usize, business: Option<bool> },
@@ -260,6 +270,11 @@ async fn status<F: Fn(PhoneEvent)>(State(shared): SharedState<F>, body: Body) ->
     }
     (shared.send)(match status {
         PhoneStatus::Here => PhoneEvent::Here,
+        PhoneStatus::Back => PhoneEvent::Back,
+        PhoneStatus::Picked { files, seconds } => PhoneEvent::Picked { files, seconds },
+        PhoneStatus::Group { group, files, matches, seconds } => {
+            PhoneEvent::Group { group, files, matches, seconds }
+        }
         PhoneStatus::Checking { done, total } => PhoneEvent::Checking { done, total },
         PhoneStatus::Sending { done, total } => PhoneEvent::Sending { done, total },
         PhoneStatus::Finished { checked, business } => PhoneEvent::Finished { checked, business },
@@ -401,6 +416,9 @@ mod tests {
         let report = http.post(format!("{url}/status")).body(r#"{"stage":"here"}"#);
         assert_eq!(report.send().await.unwrap().status().as_u16(), 204);
         assert!(matches!(rx.recv().await, Some(PhoneEvent::Here)));
+        let group = r#"{"stage":"group","group":1,"files":90,"matches":3,"seconds":4}"#;
+        assert_eq!(http.post(format!("{url}/status")).body(group).send().await.unwrap().status().as_u16(), 204);
+        assert!(matches!(rx.recv().await, Some(PhoneEvent::Group { group: 1, files: 90, matches: 3, seconds: 4 })));
         let report = http.post(format!("{url}/status")).body(r#"{"stage":"finished","checked":333}"#);
         assert_eq!(report.send().await.unwrap().status().as_u16(), 204);
         assert!(matches!(rx.recv().await, Some(PhoneEvent::Finished { checked: 333, business: None })));
