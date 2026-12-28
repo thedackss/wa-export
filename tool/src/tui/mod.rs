@@ -5,6 +5,7 @@ mod job;
 mod log;
 mod ui;
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,6 +21,7 @@ use crate::lang::{self, tr};
 use crate::phone::{self, PLATFORM_SETTING, PhoneApp, PhoneEvent};
 use crate::recover::MissingFiles;
 use crate::store::WaStore;
+use crate::update;
 use crate::whatsapp::{SessionEvent, WhatsAppSession};
 use app::{Action, App};
 use job::{JobEvent, JobRequest};
@@ -32,6 +34,7 @@ pub enum Event {
     ConnectFailed(String),
     /// First sync after connecting ended, with the error if data could not be saved.
     Synced(Option<String>),
+    NewVersion(String),
     /// The number tells apart events of a cancelled job that were still queued.
     Job(u64, JobEvent),
 }
@@ -58,6 +61,12 @@ pub async fn run(config: AppConfig, store: WaStore, offline: bool) -> Result<()>
     app.can_open = has_desktop();
     if !offline {
         runner.connect();
+        let (tx, store) = (runner.tx.clone(), runner.store.clone());
+        tokio::spawn(async move {
+            if let Some(version) = update::newer_version(&store, chrono::Utc::now().timestamp()).await {
+                let _ = tx.send(Event::NewVersion(version));
+            }
+        });
     }
     let result = runner.event_loop(&mut terminal, &mut app, rx).await;
     ratatui::restore();
@@ -134,6 +143,7 @@ impl Runner {
                 app.set_chats(self.store.list_chats()?);
                 app.on_synced(error);
             }
+            Event::NewVersion(version) => app.new_version = Some(version),
             Event::Job(id, event) if id == self.job_id => {
                 if matches!(event, JobEvent::Finished(_)) {
                     app.set_chats(self.store.list_chats()?);
@@ -174,6 +184,11 @@ impl Runner {
             Some(Action::SaveLanguage(code)) => self.store.set_setting(lang::SETTING, code)?,
             Some(Action::ReceiveFromPhone) => self.receive_from_phone(app)?,
             Some(Action::SearchFolder(folder)) => self.search_folder(app, folder)?,
+            Some(Action::Copy(text)) => {
+                let mut out = std::io::stdout();
+                let _ = write!(out, "{}", update::copy_sequence(text)).and_then(|()| out.flush());
+            }
+            Some(Action::StopUpdateChecks) => update::turn_off(&self.store)?,
             Some(Action::Open(path)) => {
                 if open::that_detached(path).is_err() {
                     let text = tr!(

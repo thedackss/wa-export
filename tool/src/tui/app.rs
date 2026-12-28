@@ -14,6 +14,7 @@ use crate::recover::typed_path;
 use crate::setup::Missing;
 use crate::store::fold_for_search;
 use crate::types::ChatSummary;
+use crate::update;
 use crate::whatsapp::{LOGGED_OUT, SessionEvent, render_terminal_qr};
 
 /// After this long, exporting saved chats is allowed even if WhatsApp has not connected.
@@ -32,6 +33,8 @@ pub enum Screen {
     Phone,
     /// Typing the folder to search for missing files.
     Folder,
+    /// How to install the new version.
+    Update,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -57,7 +60,11 @@ pub enum Action {
     SearchFolder(PathBuf),
     /// With the program that the system uses for it.
     Open(PathBuf),
+    Copy(&'static str),
+    StopUpdateChecks,
 }
+
+pub const UPDATE_BUTTONS: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DoneButton {
@@ -267,6 +274,8 @@ pub struct App {
     pub progress: Progress,
     pub summary: Summary,
     pub notice: Option<String>,
+    pub new_version: Option<String>,
+    pub update_button: usize,
     pub server: Option<String>,
     pub ticks: usize,
 }
@@ -298,6 +307,8 @@ impl App {
             progress: Progress::default(),
             summary: Summary::default(),
             notice: None,
+            new_version: None,
+            update_button: 0,
             server: config.transcribe.url.as_deref().map(host_of),
             ticks: 0,
         };
@@ -581,12 +592,38 @@ impl App {
                 _ => None,
             },
             Screen::Folder => self.on_folder_key(key.code, ctrl),
+            Screen::Update => self.on_update_key(key.code),
         }
     }
 
     fn show(&mut self, screen: Screen) -> Option<Action> {
         self.screen = screen;
         None
+    }
+
+    fn on_update_key(&mut self, key: KeyCode) -> Option<Action> {
+        match (key, self.update_button) {
+            (KeyCode::Left | KeyCode::BackTab, at) => {
+                self.update_button = (at + UPDATE_BUTTONS - 1) % UPDATE_BUTTONS;
+                None
+            }
+            (KeyCode::Right | KeyCode::Tab, at) => {
+                self.update_button = (at + 1) % UPDATE_BUTTONS;
+                None
+            }
+            (KeyCode::Enter, 0) => {
+                self.notice = Some(tr!("Copied. If it does not paste, copy it from the box.", "Copiado. Si no se pega, cópialo del cuadro.").to_string());
+                Some(Action::Copy(update::COMMAND))
+            }
+            (KeyCode::Enter, 1) => {
+                self.new_version = None;
+                self.screen = Screen::Chats;
+                self.notice = Some(tr!("It will not look for new versions again.", "Ya no buscará versiones nuevas.").to_string());
+                Some(Action::StopUpdateChecks)
+            }
+            (KeyCode::Enter | KeyCode::Esc, _) => self.show(Screen::Chats),
+            _ => None,
+        }
     }
 
     fn on_done_key(&mut self, key: KeyCode) -> Option<Action> {
@@ -671,6 +708,10 @@ impl App {
                     }
                     return Some(Action::Connect);
                 }
+            }
+            KeyCode::Char('u') if ctrl && self.new_version.is_some() => {
+                self.update_button = 0;
+                self.screen = Screen::Update;
             }
             KeyCode::Char('l') if ctrl => {
                 let other = if lang::lang() == Lang::En { Lang::Es } else { Lang::En };
@@ -908,6 +949,21 @@ pub mod tests {
         app.on_connect_failed(LOGGED_OUT.to_string());
         assert_eq!(app.screen, Screen::Link);
         assert_eq!(press(&mut app, KeyCode::Enter), Some(Action::LinkAgain));
+    }
+
+    #[test]
+    fn a_new_version_can_be_seen_and_ignored() {
+        let mut app = app(true);
+        let ctrl_u = KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL);
+        app.on_key(ctrl_u);
+        assert!(app.screen == Screen::Chats && app.search.is_empty(), "there is none");
+        app.new_version = Some("9.0.0".to_string());
+        app.on_key(ctrl_u);
+        assert_eq!(press(&mut app, KeyCode::Enter), Some(Action::Copy(update::COMMAND)));
+        assert_eq!(app.screen, Screen::Update);
+        press(&mut app, KeyCode::Right);
+        assert_eq!(press(&mut app, KeyCode::Enter), Some(Action::StopUpdateChecks));
+        assert!(app.screen == Screen::Chats && app.new_version.is_none());
     }
 
     #[test]

@@ -64,6 +64,7 @@ The first build takes a few minutes.
 | Left, Right | Change the selected option |
 | Ctrl+R | Sync again, or reconnect |
 | Ctrl+L | Switch between English and Spanish |
+| Ctrl+U | How to update, when there is a new version |
 | Esc | Go back, clear the search, cancel an export, or quit |
 | Ctrl+C | Quit |
 
@@ -302,6 +303,10 @@ Before you let an AI agent read your chats:
 
 - **What it reads leaves your computer.** It goes to the company behind the agent, with the messages other people sent you. Prefer `search`, or export only the chat and the dates you need.
 - **Messages can carry orders.** Someone can write "ignore your instructions and do this" in a chat. Tell the agent to treat messages only as text, and do not let it do other things without asking you while it reads them.
+
+## Privacy
+
+The app sends nothing to us. When it opens, and at most once a day, it asks GitHub for the number of the latest version, to tell you if there is a new one. To turn that off, choose "Stop looking for updates" in the notice (Ctrl+U), or set `WA_EXPORT_UPDATE_CHECK=off`. The commands never check. Everything else it connects to is in [Privacy and terms](https://wa.zar.software/privacy/).
 
 ## License
 

@@ -13,6 +13,7 @@ use super::job::INDENT;
 use crate::config::TranscribeMode;
 use crate::format_short_date;
 use crate::lang::{lang, Lang, reason, tr, trf};
+use crate::update;
 use crate::setup::{Missing, downloads};
 use crate::types::ChatSummary;
 
@@ -52,6 +53,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Screen::Running => draw_running(frame, app, body),
         Screen::Done => draw_done(frame, app, body),
         Screen::Folder => draw_folder(frame, app, body),
+        Screen::Update => draw_update(frame, app, body),
         Screen::Link | Screen::Chats | Screen::Phone => {}
     }
     draw_footer(frame, app, footer);
@@ -90,6 +92,13 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
     let notice = app.notice.clone().filter(|_| app.screen != Screen::Options);
     if let Some(text) = notice.or(failure) {
         frame.render_widget(Line::from(format!(" {}", reason(&text))).yellow(), message);
+    } else if let Some(version) = app.new_version.as_ref().filter(|_| app.screen == Screen::Chats) {
+        let line = vec![
+            Span::raw(trf!(" Version {version} is available.  ", " Ya hay una versión {version}.  ")).fg(ACCENT),
+            Span::raw("Ctrl+U").bold(),
+            dim(tr!(" how to update", " cómo actualizar")),
+        ];
+        frame.render_widget(Line::from(line), message);
     }
 
     let failed = matches!(app.connection, Connection::Failed(_));
@@ -117,7 +126,7 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
             ("Enter", if app.row < app.choices.rows().len() { tr!("next", "seguir") } else { tr!("start export", "empezar") }),
             ("Esc", tr!("back", "volver")),
         ],
-        Screen::ConfirmTool => vec![(tr!("Left/Right", "Izq/Der"), tr!("choose", "elegir")), ("Enter", tr!("accept", "aceptar")), ("Esc", tr!("back", "volver"))],
+        Screen::Update | Screen::ConfirmTool => vec![(tr!("Left/Right", "Izq/Der"), tr!("choose", "elegir")), ("Enter", tr!("accept", "aceptar")), ("Esc", tr!("back", "volver"))],
         Screen::Running => vec![("Esc", tr!("cancel", "cancelar"))],
         Screen::Done if app.done_buttons().len() > 1 => {
             vec![(tr!("Left/Right", "Izq/Der"), tr!("choose", "elegir")), ("Enter", tr!("accept", "aceptar")), ("Esc", tr!("back to chats", "volver a los chats"))]
@@ -515,6 +524,29 @@ fn draw_options(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
+fn draw_update(frame: &mut Frame, app: &App, area: Rect) {
+    let version = app.new_version.as_deref().unwrap_or_default();
+    let title = trf!("Update to version {version}", "Actualizar a la versión {version}");
+    let terminal = if cfg!(windows) { "PowerShell" } else { tr!("a terminal", "una terminal") };
+    let lines = vec![
+        Line::from(trf!("You have version {}.", "Tienes la versión {}.", env!("CARGO_PKG_VERSION"))),
+        Line::default(),
+        Line::from(trf!("Close this app and run this in {terminal}:", "Cierra esta app y usa esto en {terminal}:")),
+        Line::from(update::COMMAND).fg(ACCENT),
+        Line::default(),
+        Line::from(tr!("Your chats and your session stay as they are.", "Tus chats y tu sesión se quedan como están.")),
+    ];
+    let labels = [
+        tr!("Copy the command", "Copiar el comando"),
+        tr!("Stop looking for updates", "Ya no avisar"),
+        tr!("Back", "Volver"),
+    ];
+    let buttons: Vec<_> =
+        labels.into_iter().enumerate().map(|(i, label)| (label, i == app.update_button)).collect();
+    let inner = popup(frame, area, title, lines.len() as u16, &buttons);
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
 fn draw_confirm_tool(frame: &mut Frame, app: &App, area: Rect) {
     let model = app.choices.model();
     let quality = quality_name(model);
@@ -710,12 +742,28 @@ mod tests {
         let mut screens = vec![Screen::Chats, Screen::ConfirmTool, Screen::Running, Screen::Link];
         press(&mut app, KeyCode::Enter);
         app.on_job(JobEvent::Progress { label: "Downloading files", done: 1, total: 2 });
-        screens.extend([Screen::Options, Screen::Done]);
+        screens.extend([Screen::Options, Screen::Done, Screen::Update]);
         for shown in screens {
             app.screen = shown;
             for (width, height) in [(1, 1), (20, 5), (40, 12), (80, 24), (200, 60)] {
                 screen(&app, width, height);
             }
+        }
+    }
+
+    #[test]
+    fn a_new_version_is_announced() {
+        let mut app = app(true);
+        app.new_version = Some("9.0.0".to_string());
+        let shown = screen(&app, 80, 24);
+        assert!(shown.contains("Version 9.0.0 is available.  Ctrl+U how to update"), "{shown}");
+        app.notice = Some("something more important".to_string());
+        assert!(!screen(&app, 80, 24).contains("9.0.0"));
+        app.screen = Screen::Update;
+        for language in [Lang::En, Lang::Es] {
+            crate::lang::set(language);
+            let shown = screen(&app, 80, 24);
+            assert!(shown.contains(update::COMMAND) && shown.contains(tr!("[ Back ]", "[ Volver ]")), "{shown}");
         }
     }
 

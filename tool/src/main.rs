@@ -11,6 +11,7 @@ mod store;
 mod transcribe;
 mod tui;
 mod types;
+mod update;
 mod whatsapp;
 mod worker;
 

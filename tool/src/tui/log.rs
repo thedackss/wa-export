@@ -80,6 +80,7 @@ impl Log {
             Event::Terminal(_) | Event::Session(_) => {}
             Event::Connected(_) => self.write("connected"),
             Event::ConnectFailed(error) => self.write(&format!("not connected: {}", clean(error))),
+            Event::NewVersion(version) => self.write(&format!("version {version} is available")),
             Event::Synced(None) => self.write("first sync done"),
             Event::Synced(Some(error)) => self.write(&format!("sync failed: {}", clean(error))),
             Event::Job(_, event) => self.job(event),
