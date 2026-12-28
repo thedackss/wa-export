@@ -14,7 +14,7 @@ use crate::setup::{self, Download, Missing};
 use crate::store::WaStore;
 use crate::transcribe::needs_transcription;
 use crate::types::ChatSummary;
-use crate::whatsapp::{BackfillEnd, WhatsAppSession};
+use crate::whatsapp::{BackfillEnd, EXPIRED, WhatsAppSession};
 
 const BATCH_SIZE: i32 = 50;
 
@@ -215,6 +215,8 @@ async fn export(
 ) {
     let absolute = |p: PathBuf| std::path::absolute(&p).unwrap_or(p);
     summary.path = absolute(request.config.out_dir.clone());
+    // Together for all the chats: one by one they do not fit on the screen
+    let (mut media_failures, mut transcript_failures) = (Failures::default(), Failures::default());
     for (index, chat) in request.chats.iter().enumerate() {
         send(JobEvent::Chat { index, name: title(chat) });
         send(JobEvent::Step(tr!("Preparing", "Preparando").to_string()));
@@ -272,16 +274,59 @@ async fn export(
                 if request.is_single() && let Some(page) = out.html_path {
                     summary.path = absolute(page);
                 }
-                let failed = |failures: &Failures, what: &str| -> Vec<String> {
-                    let text = |(count, reason): &(usize, String)| {
-                        request.note(chat, format!("{count} {what}: {reason}"))
-                    };
-                    failures.0.iter().map(text).collect()
-                };
-                summary.notes.extend(failed(&out.media_failures, tr!("file(s) not downloaded", "archivo(s) sin descargar")));
-                summary.notes.extend(failed(&out.transcript_failures, tr!("transcription(s) failed", "transcripción(es) con error")));
+                media_failures.merge(out.media_failures);
+                transcript_failures.merge(out.transcript_failures);
             }
             Err(e) => summary.notes.push(request.note(chat, trf!("not exported: {e:#}", "no se exportó: {e:#}"))),
         }
+    }
+    summary.notes.extend(explain_media(&media_failures));
+    for (count, reason) in &transcript_failures.0 {
+        summary.notes.push(trf!("{count} transcription(s) failed: {reason}", "{count} transcripción(es) con error: {reason}"));
+    }
+}
+
+/// Starts a line that belongs to the one before.
+pub const INDENT: &str = "\u{a0}\u{a0}";
+
+/// Most have expired, so that is said once and followed by what the phone did.
+fn explain_media(failures: &Failures) -> Vec<String> {
+    let (mut expired, mut others) = (Vec::new(), Vec::new());
+    let mut total = 0;
+    for (count, reason) in &failures.0 {
+        if let Some(rest) = reason.strip_prefix(EXPIRED) {
+            total += count;
+            expired.push(format!("{INDENT}{count}: {rest}"));
+        } else {
+            others.push(trf!("{count} file(s) not downloaded: {reason}", "{count} archivo(s) sin descargar: {reason}"));
+        }
+    }
+    if total > 0 {
+        expired.insert(0, trf!("{total} file(s) expired on WhatsApp's servers:", "{total} archivo(s) que WhatsApp ya borró de sus servidores:"));
+    }
+    expired.extend(others);
+    expired
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explains_what_failed_in_all_the_chats_together() {
+        let failures = |list: &[(usize, &str)]| {
+            Failures(list.iter().map(|(count, reason)| (*count, reason.to_string())).collect())
+        };
+        let locked = &format!("{EXPIRED}the phone sent a copy locked");
+        let gone = &format!("{EXPIRED}the phone no longer has the file");
+        let mut all = failures(&[(118, locked), (32, gone), (1, "only on the phone")]);
+        all.merge(failures(&[(90, gone), (29, locked)]));
+        assert_eq!(explain_media(&all), [
+            "269 file(s) expired on WhatsApp's servers:".to_string(),
+            format!("{INDENT}147: the phone sent a copy locked"),
+            format!("{INDENT}122: the phone no longer has the file"),
+            "1 file(s) not downloaded: only on the phone".to_string(),
+        ]);
+        assert!(explain_media(&Failures::default()).is_empty());
     }
 }

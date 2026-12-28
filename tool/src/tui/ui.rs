@@ -9,6 +9,7 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Clear, Gauge, Padding, Paragraph, Row as TableRow, Table, TableState, Wrap};
 
 use super::app::{App, Connection, DoneButton, OLDER, Row, Screen};
+use super::job::INDENT;
 use crate::config::TranscribeMode;
 use crate::format_short_date;
 use crate::lang::{lang, Lang, reason, tr, trf};
@@ -605,6 +606,31 @@ fn draw_running(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
+/// Splits a note into lines, with the following ones under the text of the first.
+fn wrap_note(text: &str, width: usize) -> Vec<String> {
+    let (start, text) = match text.strip_prefix(INDENT) {
+        Some(rest) => (INDENT.repeat(2), rest),
+        None => ("- ".to_string(), text),
+    };
+    let next = "\u{a0}".repeat(start.chars().count());
+    let mut lines = vec![start];
+    let mut empty = true;
+    for word in text.split_whitespace() {
+        let used = lines.last().map_or(0, |line| Line::raw(line.as_str()).width());
+        if !empty && used + 1 + Line::raw(word).width() > width {
+            lines.push(next.clone());
+            empty = true;
+        }
+        let line = lines.last_mut().expect("it starts with one");
+        if !empty {
+            line.push(' ');
+        }
+        line.push_str(word);
+        empty = false;
+    }
+    lines
+}
+
 fn draw_done(frame: &mut Frame, app: &App, area: Rect) {
     let summary = &app.summary;
     let mut totals = vec![
@@ -622,13 +648,23 @@ fn draw_done(frame: &mut Frame, app: &App, area: Rect) {
         Line::from(dim(if app.target.len() == 1 { tr!("Open in a browser:", "Ábrelo en un navegador:") } else { tr!("Saved in:", "Guardado en:") })),
         Line::from(summary.path.display().to_string()).fg(ACCENT),
     ]);
-    if !summary.notes.is_empty() {
-        lines.push(Line::default());
-        lines.extend(summary.notes.iter().map(|n| Line::from(format!("- {}", reason(n))).yellow()));
-    }
     let title = if summary.chats == 0 { tr!("Nothing was exported", "No se exportó nada") } else { tr!("Export finished", "Exportación terminada") };
     let width = area.width.min(POPUP_WIDTH).saturating_sub(6).max(1) as usize;
-    let height: usize = lines.iter().map(|l| l.width().div_ceil(width).max(1)).sum();
+    let height_of = |lines: &[Line]| -> usize {
+        lines.iter().map(|l| l.width().div_ceil(width).max(1)).sum()
+    };
+    if !summary.notes.is_empty() {
+        lines.push(Line::default());
+        // The border, the padding and the buttons take 6
+        let room = (area.height as usize).saturating_sub(6 + height_of(&lines));
+        let mut notes: Vec<_> = summary.notes.iter().flat_map(|n| wrap_note(&reason(n), width)).collect();
+        if notes.len() > room {
+            notes.truncate(room.saturating_sub(1));
+            notes.push(tr!("Make the window taller to see the rest", "Agranda la ventana para ver el resto").to_string());
+        }
+        lines.extend(notes.into_iter().map(|note| Line::from(note).yellow()));
+    }
+    let height = height_of(&lines);
     let buttons: Vec<_> = app
         .done_buttons()
         .into_iter()
@@ -839,6 +875,30 @@ mod tests {
         app.on_job(JobEvent::Phone(PhoneEvent::Finished { checked: 333, business: None }));
         let shown = screen(&app, 80, 30);
         assert!(shown.contains("2 of 10 files recovered") && shown.contains("[ Finish the export ]"));
+    }
+
+    #[test]
+    fn many_reasons_fit_or_say_that_there_are_more() {
+        let mut app = app(true);
+        press(&mut app, KeyCode::Enter);
+        app.can_open = true;
+        let mut notes = vec!["288 file(s) expired on WhatsApp's servers:".to_string()];
+        for (count, why) in [
+            (190, "the phone sent a copy locked with a key it does not share"),
+            (60, "the phone no longer has the file"),
+            (37, "the phone did not answer in time"),
+        ] {
+            notes.push(format!("{INDENT}{count}: {why}"));
+        }
+        notes.push("1 file(s) not downloaded: only on the phone: WhatsApp did not send linked devices what is needed to download it, as with view-once photos".to_string());
+        let path = "/exports".into();
+        app.on_job(JobEvent::Finished(Summary { chats: 5, missing: 288, path, notes, ..Summary::default() }));
+        let shown = screen(&app, 80, 24);
+        for text in ["288 file(s) expired", "190: the phone sent", "37: the phone did not answer", "view-once photos", "[ Open ]", "[ Back ]"] {
+            assert!(shown.contains(text), "{text}\n{shown}");
+        }
+        let small = screen(&app, 80, 18);
+        assert!(small.contains("Make the window taller") && small.contains("[ Back ]"), "{small}");
     }
 
     #[test]

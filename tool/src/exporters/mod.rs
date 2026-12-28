@@ -60,8 +60,24 @@ impl Failures {
                 None => reasons.push((1, error.clone())),
             }
         }
-        reasons.sort_by_key(|(count, _)| std::cmp::Reverse(*count));
-        Self(reasons)
+        let mut failures = Self(reasons);
+        failures.sort();
+        failures
+    }
+
+    fn sort(&mut self) {
+        self.0.sort_by_key(|(count, _)| std::cmp::Reverse(*count));
+    }
+
+    /// Adds those of another chat.
+    pub fn merge(&mut self, other: Self) {
+        for (count, reason) in other.0 {
+            match self.0.iter_mut().find(|(_, known)| *known == reason) {
+                Some((total, _)) => *total += count,
+                None => self.0.push((count, reason)),
+            }
+        }
+        self.sort();
     }
 }
 
