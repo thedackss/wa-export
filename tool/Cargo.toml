@@ -1,6 +1,6 @@
 [package]
 name = "wa-export"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Exports your WhatsApp chats, with photos, audio, files and transcripts, to pages you can read offline."
