@@ -94,6 +94,8 @@ Run it in Windows Terminal.
 
 ### Docker (includes `ffmpeg`)
 
+This image has not been tested with a real account yet. If you try it, tell us how it went in an issue.
+
 ```bash
 docker build -t wa-export .
 docker run -it --rm \
@@ -105,6 +107,8 @@ docker run -it --rm \
 Recovering files from the phone does not work inside Docker unless the container uses the network of the host (`--network host`, on Linux).
 
 ## Transcribing on Your Own GPU Server
+
+Most people do not need this: the app itself uses the NVIDIA graphics card of the computer where it runs. The server is for using the card of another computer, and it has not been tested on a real one yet.
 
 Start the server in `tool/transcribe-server` on a Windows or Linux computer with an NVIDIA GPU:
 
