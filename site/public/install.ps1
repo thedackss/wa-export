@@ -10,7 +10,16 @@
     $ProgressPreference = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-    $base = if ($env:WA_EXPORT_DOWNLOADS) { $env:WA_EXPORT_DOWNLOADS } else { 'https://github.com/thedackss/wa-export/releases/latest/download' }
+    $releases = 'https://github.com/thedackss/wa-export/releases'
+    $base = $env:WA_EXPORT_DOWNLOADS
+    if (-not $base) {
+        # Asks which version is the latest once, so all the files come from the same one: right
+        # after a release, GitHub can send each "latest" link to a different version for some minutes
+        try {
+            $tag = (Invoke-RestMethod -UseBasicParsing 'https://api.github.com/repos/thedackss/wa-export/releases/latest').tag_name
+        } catch { $tag = $null }
+        $base = if ($tag) { "$releases/download/$tag" } else { "$releases/latest/download" }
+    }
     $file = 'wa-export-windows.exe'
     if (-not [Environment]::Is64BitOperatingSystem) { throw 'wa-export needs a 64-bit Windows.' }
 

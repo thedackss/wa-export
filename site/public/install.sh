@@ -18,9 +18,18 @@ download() {
   fi
 }
 
+# Asks which version is the latest once, so all the files come from the same one: right after
+# a release, GitHub can send each "latest" link to a different version for some minutes
+find_downloads() {
+  releases=https://github.com/thedackss/wa-export/releases
+  api=https://api.github.com/repos/thedackss/wa-export/releases/latest
+  if command -v curl >/dev/null 2>&1; then answer=$(curl -fsSL "$api" 2>/dev/null || true); else answer=$(wget -qO- "$api" 2>/dev/null || true); fi
+  tag=$(printf '%s\n' "$answer" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)
+  if [ -n "$tag" ]; then echo "$releases/download/$tag"; else echo "$releases/latest/download"; fi
+}
+
 # Everything is in a function so that nothing runs if the script arrives cut off
 main() {
-  base="${WA_EXPORT_DOWNLOADS:-https://github.com/thedackss/wa-export/releases/latest/download}"
   file=wa-export-linux
   folder="${WA_EXPORT_BIN:-$HOME/.local/bin}"
 
@@ -32,6 +41,7 @@ main() {
   command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || fail "curl or wget is needed"
   command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is needed"
 
+  base="${WA_EXPORT_DOWNLOADS:-$(find_downloads)}"
   mkdir -p "$folder"
   # In the same folder, so the last step replaces the program at once
   temp=$(mktemp -d "$folder/.wa-export.XXXXXX")
