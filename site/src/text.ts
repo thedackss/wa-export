@@ -71,6 +71,12 @@ const en = {
   guide: 'Full guide and other ways to install it',
   footer: 'Not affiliated with WhatsApp or Meta.',
   madeBy: 'Made by',
+  missing: {
+    title: 'Page not found',
+    bubble: 'This page was deleted',
+    body: 'Or maybe it was never here. The address may have a typo, or the link may be old.',
+    back: 'Go to the start',
+  },
   switchTo: 'Español',
   switchLabel: 'Ver esta página en español',
 };
@@ -136,6 +142,12 @@ const es: typeof en = {
   guide: 'Guía completa y otras formas de instalarla',
   footer: 'Sin relación con WhatsApp ni Meta.',
   madeBy: 'Hecho por',
+  missing: {
+    title: 'Página no encontrada',
+    bubble: 'Se eliminó esta página',
+    body: 'O quizá nunca estuvo aquí. Puede que la dirección tenga un error o que el enlace sea viejo.',
+    back: 'Ir al inicio',
+  },
   switchTo: 'English',
   switchLabel: 'See this page in English',
 };

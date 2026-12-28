@@ -3,8 +3,8 @@ import '@fontsource-variable/jetbrains-mono';
 import '@fontsource-variable/schibsted-grotesk';
 import { home, text, type Lang } from '../text';
 
-interface Props { lang: Lang }
-const { lang } = Astro.props;
+interface Props { lang: Lang; missing?: boolean }
+const { lang, missing = false } = Astro.props;
 const t = text[lang];
 const url = (path: string) => new URL(path, Astro.site).href;
 ---
@@ -13,12 +13,14 @@ const url = (path: string) => new URL(path, Astro.site).href;
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{t.title}</title>
-    <meta name="description" content={t.description} />
-    <link rel="canonical" href={url(home(lang))} />
-    <link rel="alternate" hreflang="en" href={url('/')} />
-    <link rel="alternate" hreflang="es" href={url('/es/')} />
-    <link rel="alternate" hreflang="x-default" href={url('/')} />
+    <title>{missing ? `${t.missing.title} | wa-export` : t.title}</title>
+    {missing ? <meta name="robots" content="noindex" /> : <>
+      <meta name="description" content={t.description} />
+      <link rel="canonical" href={url(home(lang))} />
+      <link rel="alternate" hreflang="en" href={url('/')} />
+      <link rel="alternate" hreflang="es" href={url('/es/')} />
+      <link rel="alternate" hreflang="x-default" href={url('/')} />
+    </>}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#121418" media="(prefers-color-scheme: dark)" />
