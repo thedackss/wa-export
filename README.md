@@ -35,6 +35,14 @@ curl -fsSL https://wa.zar.software/install.sh | sh
 
 Then open it by typing `wa-export`. To update, run the same command again. Both install only for your user and check the download against the SHA-256 of the release. You can read them first: [install.ps1](site/public/install.ps1), [install.sh](site/public/install.sh).
 
+The programs of version 0.3.1 and later are built by [GitHub](.github/workflows/release.yml) from this code. With the [GitHub CLI](https://cli.github.com) you can check that a download is one of them:
+
+```bash
+gh attestation verify wa-export-linux --repo thedackss/wa-export
+```
+
+What changes in each version is in the [changelog](CHANGELOG.md).
+
 You can also download the program from [Releases](https://github.com/thedackss/wa-export/releases/latest) and open it: there is nothing else to install. It is not signed, so Windows may show a warning: choose "More info" and then "Run anyway".
 
 To uninstall, delete `%LOCALAPPDATA%\Programs\wa-export` and its Start menu shortcut on Windows, or `~/.local/bin/wa-export` on Linux. [Your data](#your-data) stays until you delete it.
