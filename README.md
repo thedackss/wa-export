@@ -19,11 +19,29 @@ What it does:
   - `chat.md`: clean Markdown transcript with relative `./media/...` links and blockquoted transcripts.
   - `messages.json` and `media/` folder.
 
-The app is in [`tool`](tool). The commands below run from that folder.
+## Install
 
-## Quick Start
+**Windows**, in PowerShell. It also adds the app to the Start menu:
 
-You need [Rust](https://rustup.rs) 1.95 or newer and a C compiler (`build-essential` on Debian and Ubuntu, the Visual Studio Build Tools on Windows).
+```powershell
+irm https://wa.zar.software/install.ps1 | iex
+```
+
+**Linux** (64-bit, with glibc 2.31 or newer: Ubuntu 20.04, Debian 11, Fedora 32):
+
+```bash
+curl -fsSL https://wa.zar.software/install.sh | sh
+```
+
+Then open it by typing `wa-export`. To update, run the same command again. Both install only for your user and check the download against the SHA-256 of the release. You can read them first: [install.ps1](site/public/install.ps1), [install.sh](site/public/install.sh).
+
+You can also download the program from [Releases](https://github.com/thedackss/wa-export/releases/latest) and open it: there is nothing else to install. It is not signed, so Windows may show a warning: choose "More info" and then "Run anyway".
+
+To uninstall, delete `%LOCALAPPDATA%\Programs\wa-export` and its Start menu shortcut on Windows, or `~/.local/bin/wa-export` on Linux. [Your data](#your-data) stays until you delete it.
+
+## Build From Source
+
+The app is in [`tool`](tool). The commands below run from that folder. You need [Rust](https://rustup.rs) 1.95 or newer and a C compiler (`build-essential` on Debian and Ubuntu, the Visual Studio Build Tools on Windows).
 
 ```bash
 git clone https://github.com/thedackss/wa-export.git
@@ -32,7 +50,11 @@ cargo build --release
 ./target/release/wa-export
 ```
 
-The first build takes a few minutes. This opens the interactive app. The first time it shows a QR code: scan it in WhatsApp on your phone (Linked devices > Link a device) and keep WhatsApp open on it while your chats arrive. The code needs a window of about 70 x 46 characters.
+The first build takes a few minutes.
+
+## Quick Start
+
+`wa-export` opens the interactive app. The first time it shows a QR code: scan it in WhatsApp on your phone (Linked devices > Link a device) and keep WhatsApp open on it while your chats arrive. The code needs a window of about 70 x 46 characters.
 
 | Key | Action |
 |---|---|

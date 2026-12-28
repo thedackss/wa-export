@@ -92,9 +92,10 @@ const [first, ...rest] = [
     <section class="wrap get" id="get">
       <h2>{t.getTitle}</h2>
       <div class="options">
-        <div><h3>{t.get[0][0]}</h3><p>{t.get[0][1]}</p><a class="button" href={links.windows}>{t.windows}</a></div>
-        <div><h3>{t.get[1][0]}</h3><p>{t.get[1][1]}</p><code>chmod +x wa-export-linux && ./wa-export-linux</code><a class="button" href={links.linux}>{t.linux}</a></div>
+        <div><h3>{t.get[0][0]}</h3><p>{t.get[0][1]}</p><a class="button" href={links.windows}>{t.windows}</a><p class="or">{t.get[0][2]}</p><code>{links.installWindows}</code></div>
+        <div><h3>{t.get[1][0]}</h3><p>{t.get[1][1]}</p><code>{links.installLinux}</code><p class="or">{t.get[1][2]}</p><a class="button quiet" href={links.linux}>{t.linux}</a></div>
       </div>
+      <p class="update">{t.update}</p>
       <p class="guide"><a href={links.guide}>{t.guide}</a></p>
     </section>
   </main>
@@ -184,9 +185,10 @@ const [first, ...rest] = [
   .options { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; margin-top: 2rem; }
   .options > div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: clamp(1.375rem, 3vw, 2rem); display: flex; flex-direction: column; align-items: flex-start; }
   .options p { color: var(--soft); margin: .5rem 0 1.25rem; }
-  .options code { font: 400 .8125rem/1.6 var(--mono); background: var(--bg); border-radius: 5px; padding: .5rem .75rem; margin-bottom: 1.25rem; max-width: 100%; overflow-wrap: anywhere; }
-  .options .button { margin-top: auto; }
-  .guide { margin-top: 1.5rem; }
+  .options code { font: 400 .8125rem/1.6 var(--mono); background: var(--bg); border-radius: 5px; padding: .625rem .75rem; max-width: 100%; overflow-wrap: anywhere; user-select: all; }
+  .options .or { margin: 1.5rem 0 .75rem; }
+  .update { margin-top: 1.25rem; color: var(--soft); }
+  .guide { margin-top: .75rem; }
 
   footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 2rem; padding-block: 1.75rem 2.5rem; border-top: 1px solid var(--line); font-size: .9375rem; color: var(--soft); }
 

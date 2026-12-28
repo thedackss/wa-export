@@ -12,4 +12,7 @@ docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/dist" -v wa-export-linux-build:
 cargo xwin build --release --locked --target x86_64-pc-windows-msvc
 cp "${CARGO_TARGET_DIR:-target}/x86_64-pc-windows-msvc/release/wa-export.exe" dist/wa-export-windows.exe
 
+# The installers check their download with this
+(cd dist && sha256sum wa-export-linux wa-export-windows.exe > SHA256SUMS)
+
 ls -l dist

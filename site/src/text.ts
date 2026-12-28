@@ -6,6 +6,8 @@ export const links = {
   windows: `${REPO}/releases/latest/download/wa-export-windows.exe`,
   linux: `${REPO}/releases/latest/download/wa-export-linux`,
   guide: `${REPO}#readme`,
+  installWindows: 'irm https://wa.zar.software/install.ps1 | iex',
+  installLinux: 'curl -fsSL https://wa.zar.software/install.sh | sh',
 };
 
 const en = {
@@ -62,9 +64,10 @@ const en = {
   ],
   getTitle: 'Get wa-export',
   get: [
-    ['Windows', 'Open the file, there is nothing to install. Make the window large so the QR code fits.'],
-    ['Linux', 'For 64-bit computers. Make it executable and run it in a terminal.'],
+    ['Windows', 'Open the file, there is nothing to install. Make the window large so the QR code fits.', 'Or install it with one command in PowerShell. It also adds it to the Start menu:'],
+    ['Linux', 'For 64-bit computers. One command in a terminal installs it, and then you open it by typing wa-export:', 'Or download the file and make it executable.'],
   ],
+  update: 'To update, run the same command again. It checks that the download is the published file.',
   guide: 'Full guide and other ways to install it',
   footer: 'Not affiliated with WhatsApp or Meta.',
   madeBy: 'Made by',
@@ -126,9 +129,10 @@ const es: typeof en = {
   ],
   getTitle: 'Descarga wa-export',
   get: [
-    ['Windows', 'Abre el archivo, no hay nada que instalar. Agranda la ventana para que quepa el código QR.'],
-    ['Linux', 'Para computadoras de 64 bits. Dale permiso de ejecución y ábrela en una terminal.'],
+    ['Windows', 'Abre el archivo, no hay nada que instalar. Agranda la ventana para que quepa el código QR.', 'O instálala con un comando en PowerShell. También la agrega al menú Inicio:'],
+    ['Linux', 'Para computadoras de 64 bits. Un comando en la terminal la instala, y luego la abres escribiendo wa-export:', 'O descarga el archivo y dale permiso de ejecución.'],
   ],
+  update: 'Para actualizar, usa el mismo comando otra vez. Revisa que la descarga sea el archivo publicado.',
   guide: 'Guía completa y otras formas de instalarla',
   footer: 'Sin relación con WhatsApp ni Meta.',
   madeBy: 'Hecho por',
