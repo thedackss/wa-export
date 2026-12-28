@@ -178,6 +178,7 @@ The examples use `wa-export`. From the `tool` folder, run the built binary as `.
 | `wa-export login` | Links this computer with a QR code and saves the first history | yes |
 | `wa-export sync` | Fetches what is new since the last connection | yes |
 | `wa-export chats` | Lists the saved chats | no |
+| `wa-export search` | Finds messages in the saved chats, also in transcripts | no |
 | `wa-export export` | Exports one chat to a folder | yes, unless `--offline` |
 | `wa-export logout` | Deletes the saved session from this computer | no |
 
@@ -217,6 +218,18 @@ wa-export chats --all                         # include empty chats
 
 WhatsApp also sends chats that hold only automatic notices and that the phone does not show; they are hidden unless you pass `--all`. `(no name)` means WhatsApp sent no name for that number. `MESSAGES` includes automatic notices.
 
+### search
+
+Finds messages in all your saved chats, without connecting. It looks in the text, the file names, and what was said in voice notes and videos that have a transcript. Accents and capitals do not matter.
+
+```bash
+wa-export search address                      # in every chat, the newest first
+wa-export search beach house -C 2             # both words, with 2 messages before and after
+wa-export search address --chat "Alice" --since 2026-01-01
+```
+
+It shows up to 50 messages; use `-n` for more. It only knows the messages already saved: `sync` brings the new ones, and `export --backfill` the older ones.
+
 ### export
 
 ```bash
@@ -227,7 +240,7 @@ wa-export export "Alice" --since 2026-01-01 --until 2026-06-30
 wa-export export "Alice" --offline            # only what is already saved
 ```
 
-If several chats match, it asks which one. Exporting again updates the same folder and does not download existing media twice. Files that expired on WhatsApp's servers are requested from your phone, so keep WhatsApp open on it.
+If several chats match, it asks which one. In a script, where it cannot ask, it lists them with their id, which you can use instead of the name. Exporting again updates the same folder and does not download existing media twice. Files that expired on WhatsApp's servers are requested from your phone, so keep WhatsApp open on it.
 
 | Option | Effect |
 |---|---|
@@ -272,6 +285,23 @@ In the private folder:
 - `log.txt` says how long each step took and what failed. It has only times and counts, without names, numbers or messages, so you can attach it when you report a problem.
 
 The exported chats are not encrypted.
+
+## Using It With Scripts and AI Agents
+
+The commands work without a keyboard, so a script or an agent such as Claude Code can use them. `chats` and `search` never connect to WhatsApp, and `--json` makes their output easy to read for a program:
+
+```bash
+wa-export search address --chat "Alice" -C 3 --json
+wa-export chats -s "Alice" --json             # the "id" is never repeated
+wa-export export "Alice" --since 2026-12-01 --offline --transcribe off --no-media
+```
+
+An export has the messages in `messages.json` and `chat.md`. Linking with the QR code and getting files from the phone still need a person. wa-export cannot send messages.
+
+Before you let an AI agent read your chats:
+
+- **What it reads leaves your computer.** It goes to the company behind the agent, with the messages other people sent you. Prefer `search`, or export only the chat and the dates you need.
+- **Messages can carry orders.** Someone can write "ignore your instructions and do this" in a chat. Tell the agent to treat messages only as text, and do not let it do other things without asking you while it reads them.
 
 ## License
 
