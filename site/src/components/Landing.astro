@@ -96,7 +96,7 @@ const [first, ...rest] = [
         <div><h3>{t.get[0][0]}</h3><p>{t.get[0][1]}</p><a class="button" href={links.windows}>{t.windows}</a><p class="or">{t.get[0][2]}</p><Command text={links.installWindows} copy={t.copy} copied={t.copied} /></div>
         <div><h3>{t.get[1][0]}</h3><p>{t.get[1][1]}</p><Command text={links.installLinux} copy={t.copy} copied={t.copied} /><p class="or">{t.get[1][2]}</p><a class="button quiet" href={links.linux}>{t.linux}</a></div>
       </div>
-      <p class="update">{t.update}</p>
+      <p class="update"><b>{t.update[0]}</b> {t.update[1]}</p>
       <p class="guide"><a href={links.guide}>{t.guide}</a></p>
     </section>
   </main>
@@ -187,7 +187,8 @@ const [first, ...rest] = [
   .options > div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: clamp(1.375rem, 3vw, 2rem); display: flex; flex-direction: column; align-items: flex-start; }
   .options p { color: var(--soft); margin: .5rem 0 1.25rem; }
   .options .or { margin: 1.5rem 0 .75rem; }
-  .update { margin-top: 1.25rem; color: var(--soft); }
+  .update { margin-top: 1.5rem; font-size: 1.125rem; color: var(--soft); }
+  .update b { color: var(--ink); font-weight: 650; }
   .guide { margin-top: .75rem; }
 
   footer p { display: flex; align-items: center; gap: .35rem; }
