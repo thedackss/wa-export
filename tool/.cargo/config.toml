@@ -1,0 +1,4 @@
+# The C library goes inside the program: a new Windows does not have it.
+# If you set RUSTFLAGS, it replaces this: add the option there too.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
