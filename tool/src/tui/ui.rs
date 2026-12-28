@@ -635,9 +635,10 @@ fn draw_done(frame: &mut Frame, app: &App, area: Rect) {
         .enumerate()
         .map(|(i, button)| {
             let label = match button {
+                DoneButton::Open => tr!("Open", "Abrir"),
                 DoneButton::Phone => tr!("Get from phone (Android only)", "Del teléfono (solo Android)"),
                 DoneButton::Folder => tr!("Look in a folder", "Buscar en carpeta"),
-                DoneButton::Back => tr!("Back to chats", "Ver los chats"),
+                DoneButton::Back => tr!("Back", "Volver"),
             };
             (label, i == app.done_button)
         })
@@ -720,7 +721,7 @@ mod tests {
             (Screen::Options, vec!["[ Start export ]"]),
             (Screen::ConfirmTool, vec!["[ Download ]", "[ Not now ]"]),
             (Screen::Running, vec!["[ Esc: cancel ]"]),
-            (Screen::Done, vec!["[ Back to chats ]"]),
+            (Screen::Done, vec!["[ Back ]"]),
             (Screen::Folder, vec!["[ Search ]"]),
         ] {
             app.screen = shown;
@@ -788,6 +789,7 @@ mod tests {
         for text in ["¿Descargar la herramienta", "tarjeta gráfica NVIDIA", "[ Descargar ]", "[ Ahora no ]"] {
             assert!(tool.contains(text), "{text}\n{tool}");
         }
+        app.can_open = true;
         app.on_job(JobEvent::Finished(Summary {
             chats: 1,
             missing: 3,
@@ -795,7 +797,7 @@ mod tests {
             ..Summary::default()
         }));
         let done = screen(&app, 80, 24);
-        for text in ["[ Del teléfono (solo Android) ]", "[ Buscar en carpeta ]", "[ Ver los chats ]", "no respondió a tiempo"] {
+        for text in ["[ Del teléfono (solo Android) ]", "[ Abrir ]", "[ Buscar en carpeta ]", "[ Volver ]", "no respondió a tiempo"] {
             assert!(done.contains(text), "{text}\n{done}");
         }
     }
@@ -807,7 +809,7 @@ mod tests {
         let summary = Summary { chats: 1, missing: 10, ..Summary::default() };
         app.on_job(JobEvent::Finished(summary));
         let shown = screen(&app, 80, 24);
-        for button in ["[ Get from phone (Android only) ]", "[ Look in a folder ]", "[ Back to chats ]"] {
+        for button in ["[ Get from phone (Android only) ]", "[ Look in a folder ]", "[ Back ]"] {
             assert!(shown.contains(button), "{button}");
         }
 

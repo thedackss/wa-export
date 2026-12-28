@@ -55,10 +55,13 @@ pub enum Action {
     SaveLanguage(&'static str),
     ReceiveFromPhone,
     SearchFolder(PathBuf),
+    /// With the program that the system uses for it.
+    Open(PathBuf),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DoneButton {
+    Open,
     Phone,
     Folder,
     Back,
@@ -253,6 +256,8 @@ pub struct App {
     /// Why files could not be downloaded, to not try again right after recovering others.
     pub known_errors: HashMap<String, String>,
     pub done_button: usize,
+    /// Whether this computer has a desktop to open files in. Not through SSH, for example.
+    pub can_open: bool,
     pub phone: PhoneState,
     pub phone_app: PhoneApp,
     pub folder: String,
@@ -284,6 +289,7 @@ impl App {
             so_far: None,
             known_errors: HashMap::new(),
             done_button: 0,
+            can_open: false,
             phone: PhoneState::default(),
             phone_app: PhoneApp::default(),
             folder: String::new(),
@@ -440,7 +446,9 @@ impl App {
             }
             JobEvent::Finished(summary) => {
                 self.summary = summary;
-                self.done_button = self.done_buttons().len() - 1;
+                // Something that does no harm when Enter is pressed by accident
+                let buttons = self.done_buttons();
+                self.done_button = if buttons[0] == DoneButton::Open { 0 } else { buttons.len() - 1 };
                 self.screen = Screen::Done;
             }
             JobEvent::Phone(event) => self.on_phone(event),
@@ -499,6 +507,9 @@ impl App {
 
     pub fn done_buttons(&self) -> Vec<DoneButton> {
         let mut buttons = Vec::new();
+        if self.can_open && self.summary.chats > 0 {
+            buttons.push(DoneButton::Open);
+        }
         if self.summary.missing > 0 {
             // iPhones do not let anyone open the folder of WhatsApp
             if self.phone_app.iphone != Some(true) {
@@ -589,6 +600,7 @@ impl App {
             }
             KeyCode::Esc => self.show(Screen::Chats),
             KeyCode::Enter => match buttons[self.done_button] {
+                DoneButton::Open => Some(Action::Open(self.summary.path.clone())),
                 DoneButton::Phone => Some(Action::ReceiveFromPhone),
                 DoneButton::Folder => self.show(Screen::Folder),
                 DoneButton::Back => self.show(Screen::Chats),
@@ -948,6 +960,24 @@ pub mod tests {
         app.row = app.choices.rows().len();
         press(&mut app, KeyCode::Enter);
         assert!(app.known_errors.is_empty() && app.so_far.is_none());
+    }
+
+    #[test]
+    fn the_export_can_be_opened_where_there_is_a_desktop() {
+        let mut app = app(true);
+        app.can_open = true;
+        let finish = |app: &mut App, chats| {
+            let path = PathBuf::from("/exports/ana/index.html");
+            app.on_job(JobEvent::Finished(Summary { chats, path, missing: 1, ..Summary::default() }));
+        };
+        finish(&mut app, 0);
+        assert!(!app.done_buttons().contains(&DoneButton::Open), "there is nothing to open");
+        finish(&mut app, 1);
+        let open = Some(Action::Open(PathBuf::from("/exports/ana/index.html")));
+        assert_eq!(press(&mut app, KeyCode::Enter), open);
+        assert_eq!(app.screen, Screen::Done, "the other buttons are still there");
+        press(&mut app, KeyCode::Right);
+        assert_eq!(press(&mut app, KeyCode::Enter), Some(Action::ReceiveFromPhone));
     }
 
     #[test]

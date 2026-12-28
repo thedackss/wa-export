@@ -15,7 +15,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
 use crate::config::AppConfig;
-use crate::lang;
+use crate::lang::{self, tr};
 use crate::phone::{self, PLATFORM_SETTING, PhoneApp, PhoneEvent};
 use crate::recover::MissingFiles;
 use crate::store::WaStore;
@@ -51,6 +51,7 @@ pub async fn run(config: AppConfig, store: WaStore, offline: bool) -> Result<()>
 
     let mut runner = Runner { config, store, tx, connection: None, session: None, job: None, job_id: 0 };
     app.phone_app = runner.phone_app();
+    app.can_open = has_desktop();
     if !offline {
         runner.connect();
     }
@@ -58,6 +59,11 @@ pub async fn run(config: AppConfig, store: WaStore, offline: bool) -> Result<()>
     ratatui::restore();
     runner.shutdown().await;
     result
+}
+
+fn has_desktop() -> bool {
+    cfg!(any(windows, target_os = "macos"))
+        || ["DISPLAY", "WAYLAND_DISPLAY"].iter().any(|key| std::env::var_os(key).is_some())
 }
 
 struct Runner {
@@ -160,6 +166,15 @@ impl Runner {
             Some(Action::SaveLanguage(code)) => self.store.set_setting(lang::SETTING, code)?,
             Some(Action::ReceiveFromPhone) => self.receive_from_phone(app)?,
             Some(Action::SearchFolder(folder)) => self.search_folder(app, folder)?,
+            Some(Action::Open(path)) => {
+                if open::that_detached(path).is_err() {
+                    let text = tr!(
+                        "It could not be opened from here. Its path is in the box.",
+                        "No se pudo abrir desde aquí. La ruta está en el cuadro."
+                    );
+                    app.notice = Some(text.to_string());
+                }
+            }
             None => {}
         }
         Ok(false)
