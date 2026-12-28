@@ -5,6 +5,7 @@ mod media;
 mod parser;
 mod phone;
 mod recover;
+mod search;
 mod setup;
 mod store;
 mod transcribe;
@@ -28,6 +29,7 @@ use crate::config::{AppConfig, ConfigOverrides, TranscribeMode, load_config};
 use crate::lang::{tr, trf};
 use crate::exporters::{ExportOptions, run_chat_export};
 use crate::recover::MissingFiles;
+use crate::search::{ChatInfo, Search, one_line};
 use crate::store::{WaStore, fold_for_search};
 use crate::types::ChatSummary;
 use crate::whatsapp::{Reporter, SessionEvent, WhatsAppSession};
@@ -111,17 +113,51 @@ enum Commands {
         #[arg(short = 's', long)]
         search: Option<String>,
 
-        /// Maximum chats to print
-        #[arg(short = 'n', long, default_value_t = 40)]
-        limit: usize,
+        /// Maximum chats to print. Default: 40, or all of them with --json
+        #[arg(short = 'n', long)]
+        limit: Option<usize>,
 
         /// Include threads that hold no messages, which WhatsApp does not show
         #[arg(short = 'a', long)]
         all: bool,
+
+        /// Print JSON, for scripts and AI agents
+        #[arg(long)]
+        json: bool,
+    },
+    /// Find messages in the saved chats, also in transcripts, without connecting
+    Search {
+        /// Words that the message has to contain, in any order and ignoring accents
+        #[arg(required = true)]
+        words: Vec<String>,
+
+        /// Only in the chats that match this name, phone number or id
+        #[arg(short = 'c', long)]
+        chat: Option<String>,
+
+        /// Only messages on or after YYYY-MM-DD
+        #[arg(long)]
+        since: Option<String>,
+
+        /// Only messages on or before YYYY-MM-DD
+        #[arg(long)]
+        until: Option<String>,
+
+        /// Maximum messages to print, the newest first
+        #[arg(short = 'n', long, default_value_t = 50)]
+        limit: usize,
+
+        /// Also print this many messages before and after each one
+        #[arg(short = 'C', long, default_value_t = 0)]
+        context: usize,
+
+        /// Print JSON, for scripts and AI agents
+        #[arg(long)]
+        json: bool,
     },
     /// Export a chat by name/phone query (or interactive search if omitted)
     Export {
-        /// Contact name, group title, or phone number substring
+        /// Contact name, group title, phone number (or part of them), or id
         query: Option<String>,
 
         /// Skip media downloads
@@ -345,6 +381,15 @@ async fn connect_and_sync(
     Ok(Arc::new(session))
 }
 
+/// The chats a name, number or id can mean.
+fn matching_chats(store: &WaStore, query: &str) -> Result<Vec<ChatSummary>> {
+    let mut matches = store.search_chats(query)?;
+    if matches.iter().any(ChatSummary::is_listed_on_phone) {
+        matches.retain(ChatSummary::is_listed_on_phone);
+    }
+    Ok(matches)
+}
+
 fn pick_chat_interactive(store: &WaStore) -> Result<Option<ChatSummary>> {
     let mut chats = store.list_chats()?;
     chats.retain(ChatSummary::is_listed_on_phone);
@@ -491,7 +536,7 @@ async fn main() -> Result<()> {
                 owned.shutdown().await;
             }
         }
-        Some(Commands::Chats { search, limit, all }) => {
+        Some(Commands::Chats { search, limit, all, json }) => {
             let store = open_store(&config)?;
             let chats = match search.as_deref() {
                 Some(q) => store.search_chats(q)?,
@@ -502,6 +547,13 @@ async fn main() -> Result<()> {
                 .into_iter()
                 .filter(|c| all || c.is_listed_on_phone())
                 .collect();
+            if json {
+                let limit = limit.unwrap_or(usize::MAX);
+                let list: Vec<_> = chats.iter().take(limit).map(ChatInfo::from).collect();
+                println!("{}", serde_json::to_string_pretty(&list)?);
+                return Ok(());
+            }
+            let limit = limit.unwrap_or(40);
             let hidden = found - chats.len();
             if chats.is_empty() {
                 println!("{}", tr!("No matching chats found.", "Ningún chat coincide."));
@@ -521,6 +573,55 @@ async fn main() -> Result<()> {
                         "{hidden} chats vacíos ocultos. Usa --all para incluirlos."
                     )
                 );
+            }
+        }
+        Some(Commands::Search { words, chat, since, until, limit, context, json }) => {
+            let search = Search {
+                words,
+                since: parse_date_flag(since.as_deref(), false)?,
+                until: parse_date_flag(until.as_deref(), true)?,
+                limit: Some(limit),
+                context,
+            };
+            let store = open_store(&config)?;
+            let chats = match chat.as_deref() {
+                Some(query) => matching_chats(&store, query)?,
+                None => store.list_chats()?,
+            };
+            if let Some(query) = chat.filter(|_| chats.is_empty()) {
+                return Err(anyhow!("No chats matched \"{query}\"."));
+            }
+            let results = search.run(&store, &chats)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&results.matches)?);
+                let shown = results.matches.len();
+                if results.total > shown {
+                    eprintln!("The {shown} newest of {} messages. Use --limit to see more.", results.total);
+                }
+                return Ok(());
+            }
+            for found in &results.matches {
+                println!("{}", one_line(&found.chat));
+                for line in &found.before {
+                    println!("    {line}");
+                }
+                println!("  > {}", found.message);
+                for line in &found.after {
+                    println!("    {line}");
+                }
+                println!();
+            }
+            let shown = results.matches.len();
+            if results.total == 0 {
+                println!("{}", tr!("No messages found.", "No se encontraron mensajes."));
+            } else if results.total > shown {
+                println!("{}", trf!(
+                    "The {shown} newest of {} messages. Use --limit to see more.",
+                    "Los {shown} más nuevos de {} mensajes. Usa --limit para ver más.",
+                    results.total
+                ));
+            } else {
+                println!("{}", trf!("Messages found: {shown}", "Mensajes encontrados: {shown}"));
             }
         }
         Some(Commands::Export {
@@ -544,10 +645,7 @@ async fn main() -> Result<()> {
 
             let chat = match query.as_deref() {
                 Some(q) => {
-                    let mut matches = store.search_chats(q)?;
-                    if matches.iter().any(ChatSummary::is_listed_on_phone) {
-                        matches.retain(ChatSummary::is_listed_on_phone);
-                    }
+                    let matches = matching_chats(&store, q)?;
                     if matches.is_empty() {
                         return Err(anyhow!("No chats matched \"{q}\"."));
                     } else if matches.len() == 1 {

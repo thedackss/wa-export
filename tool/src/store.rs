@@ -776,6 +776,19 @@ impl WaStore {
         Ok(row)
     }
 
+    /// The latest text of each file, by its SHA-256.
+    pub fn transcripts_by_file(&self) -> Result<HashMap<String, String>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare("SELECT cache_key, text FROM transcripts ORDER BY created_at")?;
+        let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))?;
+        let mut texts = HashMap::new();
+        for row in rows {
+            let (key, text) = row?;
+            texts.insert(key.split(':').next().unwrap_or_default().to_string(), text);
+        }
+        Ok(texts)
+    }
+
     pub fn save_transcript(
         &self,
         cache_key: &str,
