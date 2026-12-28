@@ -70,6 +70,13 @@ const [first, ...rest] = [
       <dl>{t.keeps.map(([title, body]) => <div><dt>{title}</dt><dd>{body}</dd></div>)}</dl>
     </section>
 
+    <section class="wrap times">
+      <h2>{t.timesTitle}</h2>
+      <p>{t.timesIntro}</p>
+      <ul>{t.times.map(([time, what, how]) => <li><b>{time}</b><h3>{what}</h3><p>{how}</p></li>)}</ul>
+      <p>{t.timesResult}</p>
+    </section>
+
     <section class="privacy">
       <div class="wrap">
         <h2>{t.privacyTitle}</h2>
@@ -148,6 +155,14 @@ const [first, ...rest] = [
   dt { font-size: 1.1875rem; font-weight: 650; line-height: 1.4; }
   dd { color: var(--soft); max-width: 40rem; }
 
+  .times { padding-bottom: clamp(4rem, 9vw, 7.5rem); }
+  .times p { color: var(--soft); max-width: 44rem; }
+  .times > p { margin-top: 1rem; }
+  .times ul { list-style: none; padding: 0; margin: 2rem 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
+  .times li { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: clamp(1.375rem, 3vw, 2rem); }
+  .times b { display: block; font: 700 clamp(2rem, 1.4rem + 1.6vw, 2.75rem)/1 var(--mono); letter-spacing: -.03em; margin-bottom: 1.125rem; }
+  .times li p { margin-top: .5rem; }
+
   .privacy { background: var(--deep); color: var(--deep-ink); padding-block: clamp(3.5rem, 8vw, 6.5rem); }
   .privacy { position: relative; }
   .privacy::before { content: ""; position: absolute; inset: 0; background: rgb(255 255 255 / .04); -webkit-mask: url(/doodles.svg) 50% 0 / 432px; mask: url(/doodles.svg) 50% 0 / 432px; }
@@ -177,6 +192,7 @@ const [first, ...rest] = [
 
   @media (max-width: 960px) {
     .hero, .how, .privacy .wrap, .before { grid-template-columns: minmax(0, 1fr); }
+    .times ul { grid-template-columns: minmax(0, 1fr); }
     .demo { width: min(400px, 100%); margin-inline: auto; padding-inline: 8px; }
     .demo iframe { height: min(620px, 78vh); }
   }

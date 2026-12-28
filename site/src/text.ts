@@ -38,6 +38,14 @@ const en = {
     ['Files WhatsApp already deleted', 'Its servers drop files after a few weeks. If your Android phone still has them, scan a code and they go back to their place in the chat.'],
     ['Formats that last', 'A web page to read, plus Markdown and JSON if you want to do something else with your messages.'],
   ],
+  timesTitle: 'How long it takes',
+  timesIntro: 'Measured with real chats on a Windows computer and an Android phone. They were old chats, which is the slow case.',
+  times: [
+    ['10 min', 'Downloading 5 chats', '1,178 messages and 402 files. WhatsApp had already deleted most of the files, so the app had to ask the phone for each of those.'],
+    ['4.5 min', 'Getting 211 deleted files from the phone', 'It found them among 13,608 files. Checking every single one took 14 minutes and found 2 more.'],
+    ['23 s', 'Writing 41 voice notes and videos as text', 'At the best quality, with an NVIDIA RTX 5080 graphics card. Without a graphics card it also works, but it takes longer.'],
+  ],
+  timesResult: 'In the end, those 5 chats had 357 of their 402 files. Almost all the others were no longer on the phone either.',
   privacyTitle: 'Your messages never reach us',
   privacy: [
     'The app connects your computer directly to WhatsApp. There is no account to create, no server of ours in between and no usage tracking.',
@@ -94,6 +102,14 @@ const es: typeof en = {
     ['Archivos que WhatsApp ya borró', 'Sus servidores eliminan los archivos después de unas semanas. Si tu Android todavía los tiene, escaneas un código y vuelven a su lugar en el chat.'],
     ['Formatos que duran', 'Una página web para leer, y también Markdown y JSON por si quieres hacer algo más con tus mensajes.'],
   ],
+  timesTitle: 'Cuánto tarda',
+  timesIntro: 'Medido con chats reales, en una computadora con Windows y un teléfono Android. Eran chats viejos, que es el caso lento.',
+  times: [
+    ['10 min', 'Descargar 5 chats', '1,178 mensajes y 402 archivos. WhatsApp ya había borrado la mayoría de los archivos, así que la app tuvo que pedirle al teléfono cada uno de esos.'],
+    ['4.5 min', 'Traer 211 archivos borrados desde el teléfono', 'Los encontró entre 13,608 archivos. Revisarlos todos tomó 14 minutos y encontró 2 más.'],
+    ['23 s', 'Pasar a texto 41 audios y videos', 'Con la mejor calidad y una tarjeta gráfica NVIDIA RTX 5080. Sin tarjeta gráfica también funciona, pero tarda más.'],
+  ],
+  timesResult: 'Al final, esos 5 chats quedaron con 357 de sus 402 archivos. Casi todos los demás ya no estaban tampoco en el teléfono.',
   privacyTitle: 'Tus mensajes nunca llegan a nosotros',
   privacy: [
     'La app conecta tu computadora directo con WhatsApp. No hay cuenta que crear, ni un servidor nuestro en medio, ni registro de lo que haces.',
