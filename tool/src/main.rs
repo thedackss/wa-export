@@ -272,6 +272,10 @@ fn parse_date_flag(val: Option<&str>, end_of_day: bool) -> Result<Option<i64>> {
 }
 
 fn render_progress(label: &str, done: usize, total: usize, extra: Option<&str>) {
+    // In a script every step would be one more line
+    if done < total && !io::stdout().is_terminal() {
+        return;
+    }
     let pct = if total > 0 { (done * 100) / total } else { 100 };
     let width = 22usize;
     let filled = (pct * width) / 100;
@@ -388,6 +392,28 @@ fn matching_chats(store: &WaStore, query: &str) -> Result<Vec<ChatSummary>> {
         matches.retain(ChatSummary::is_listed_on_phone);
     }
     Ok(matches)
+}
+
+/// Without a keyboard there is no menu to choose from.
+fn can_ask() -> bool {
+    io::stdin().is_terminal() && io::stdout().is_terminal()
+}
+
+/// What to say when there is no menu: the ids are never repeated, so any of them works.
+fn too_many_matches(query: &str, chats: &[ChatSummary]) -> anyhow::Error {
+    const SHOWN: usize = 25;
+    let mut text = trf!(
+        "{} chats match \"{query}\". Run it again with the id of one of them:",
+        "{} chats coinciden con \"{query}\". Repite el comando con el id de uno de ellos:",
+        chats.len()
+    );
+    for chat in chats.iter().take(SHOWN) {
+        text += &format!("\n  {:<34}  {}", chat.jid, chat_row(chat));
+    }
+    if chats.len() > SHOWN {
+        text += &trf!("\n  ... and {} more", "\n  ... y {} más", chats.len() - SHOWN);
+    }
+    anyhow!(text)
 }
 
 fn pick_chat_interactive(store: &WaStore) -> Result<Option<ChatSummary>> {
@@ -637,6 +663,16 @@ async fn main() -> Result<()> {
             let since_ts = parse_date_flag(since.as_deref(), false)?;
             let until_ts = parse_date_flag(until.as_deref(), true)?;
             let store = open_store(&config)?;
+            if !can_ask() {
+                // Before connecting, which takes a while
+                let Some(query) = query.as_deref() else {
+                    return Err(anyhow!("say which chat to export. 'wa-export chats' lists them."));
+                };
+                let matches = matching_chats(&store, query)?;
+                if matches.len() > 1 {
+                    return Err(too_many_matches(query, &matches));
+                }
+            }
             let session = if !cli.common.offline {
                 Some(connect_and_sync(&config, &store, cli.common.wait).await?)
             } else {
@@ -650,6 +686,8 @@ async fn main() -> Result<()> {
                         return Err(anyhow!("No chats matched \"{q}\"."));
                     } else if matches.len() == 1 {
                         Some(matches.into_iter().next().unwrap())
+                    } else if !can_ask() {
+                        return Err(too_many_matches(q, &matches));
                     } else {
                         let choices: Vec<ChatChoice> =
                             matches.into_iter().take(25).map(ChatChoice).collect();
