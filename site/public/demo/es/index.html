@@ -55,6 +55,9 @@
   .tool:focus-within { outline: 2px solid var(--accent); }
   .tool select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
   .tool select option { color: #111; background: #fff; }
+  .volume { display: flex; align-items: center; gap: 4px; flex: none; }
+  .volume input { width: 92px; }
+  .volume.muted .waves, .volume:not(.muted) .cross { display: none; }
   .find { padding: 0 16px 10px; display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
   .find label { flex: 1 1 260px; display: flex; align-items: center; gap: 10px; background: var(--field); border-radius: 22px; padding: 0 15px; color: var(--muted); }
   .find label:focus-within { outline: 2px solid var(--accent); }
@@ -153,12 +156,12 @@
   .player .play svg { fill: currentColor; stroke: none; }
   .player .play:hover { background: var(--inset); }
   .player .track { flex: 1; min-width: 0; }
-  .player input {
+  .player input, .volume input {
     -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 18px; margin: 0; cursor: pointer;
     background: linear-gradient(to right, var(--accent) var(--at, 0%), color-mix(in srgb, var(--text) 28%, transparent) 0) center / 100% 4px no-repeat;
   }
-  .player input::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%; background: var(--accent); }
-  .player input::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--accent); }
+  .player input::-webkit-slider-thumb, .volume input::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%; background: var(--accent); }
+  .player input::-moz-range-thumb, .volume input::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--accent); }
   .player .clock { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); }
   .player .speed { width: 40px; height: 24px; flex: none; border-radius: 12px; background: var(--inset); font-size: 12px; }
   .out .clock, .out .file small, .out .quote span { color: color-mix(in srgb, var(--text) 62%, transparent); }
@@ -184,6 +187,8 @@
     main { padding: 6px 14px 16px; }
     .bar { padding: 8px 10px; gap: 9px; }
     .find { padding: 0 10px 10px; }
+    /* Phones have their own buttons for it */
+    .volume { display: none; }
     .bubble { max-width: 86%; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
@@ -194,6 +199,12 @@
   <div class="bar">
     <div class="avatar" id="avatar" aria-hidden="true"></div>
     <div class="who"><h1>Viaje a Oaxaca</h1><div id="sub"></div></div>
+    <div class="volume" id="volume" hidden>
+      <button class="tool" id="muteBtn" type="button" title="Mute" aria-label="Mute" data-es="Silenciar" aria-pressed="false">
+        <svg width="22" height="22" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/><path class="waves" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/><path class="cross" d="m16 9.500 5 5M21 9.500l-5 5"/></svg>
+      </button>
+      <input id="volumeRange" type="range" min="0" max="100" value="100" title="Volume" aria-label="Volume" data-es="Volumen" />
+    </div>
     <button class="tool" id="findBtn" type="button" title="Search" aria-label="Search" data-es="Buscar" aria-expanded="false" aria-controls="find">
       <svg width="22" height="22" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
     </button>
@@ -465,8 +476,37 @@
     meta.transcriptCount > 0 && plural(meta.transcriptCount, T('transcript', 'transcripción'), T('transcripts', 'transcripciones')),
   ].filter(Boolean).join(', ');
 
-  // ---- Voice notes and audio ----
+  // ---- Volume: one for every audio and video ----
   let playing = null;
+  const sound = { volume: 1, muted: false };
+  try {
+    const saved = JSON.parse(localStorage.getItem('wa-export-volume'));
+    if (saved && saved.volume >= 0 && saved.volume <= 1) Object.assign(sound, { volume: saved.volume, muted: saved.muted === true });
+  } catch { /* storage is blocked */ }
+  const applySound = (media) => { media.volume = sound.volume; media.muted = sound.muted; };
+  function setSound(volume, muted) {
+    Object.assign(sound, { volume, muted });
+    if (playing) applySound(playing);
+    document.querySelectorAll('video').forEach(applySound);
+    showSound();
+    try { localStorage.setItem('wa-export-volume', JSON.stringify(sound)); } catch { /* storage is blocked */ }
+  }
+  function showSound() {
+    const silent = sound.muted || sound.volume === 0, at = silent ? 0 : Math.round(sound.volume * 100);
+    $('volumeRange').value = at;
+    $('volumeRange').style.setProperty('--at', at + '%');
+    $('volume').classList.toggle('muted', silent);
+    $('muteBtn').setAttribute('aria-pressed', String(silent));
+  }
+  $('volumeRange').addEventListener('input', () => setSound($('volumeRange').value / 100, false));
+  $('muteBtn').addEventListener('click', () => {
+    if (sound.volume === 0) setSound(1, false);
+    else setSound(sound.volume, !sound.muted);
+  });
+  $('volume').hidden = !messages.some((m) => ['voice', 'audio', 'video'].includes(m.kind));
+  showSound();
+
+  // ---- Voice notes and audio ----
   function player(src, seconds) {
     const box = el('div', 'player');
     const button = el('button', 'play');
@@ -500,6 +540,7 @@
       if (!audio.paused) return audio.pause();
       if (playing && playing !== audio) playing.pause();
       playing = audio;
+      applySound(audio);
       audio.play().catch(() => { total.textContent = T('Cannot play', 'No se puede'); });
     });
     audio.addEventListener('play', show);
@@ -590,6 +631,11 @@
         const wrap = el('div', 'video');
         const video = el('video');
         Object.assign(video, { controls: true, preload: 'metadata', src });
+        applySound(video);
+        // Its own controls change it for all
+        video.addEventListener('volumechange', () => {
+          if (video.volume !== sound.volume || video.muted !== sound.muted) setSound(video.volume, video.muted);
+        });
         wrap.append(video);
         bubble.append(wrap);
       } else if (m.kind === 'voice' || m.kind === 'audio') {
