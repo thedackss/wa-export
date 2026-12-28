@@ -3,9 +3,17 @@ import '@fontsource-variable/jetbrains-mono';
 import '@fontsource-variable/schibsted-grotesk';
 import { home, text, type Lang } from '../text';
 
-interface Props { lang: Lang; missing?: boolean }
-const { lang, missing = false } = Astro.props;
+interface Props {
+  lang: Lang;
+  missing?: boolean;
+  /** For pages other than the start. */
+  page?: { title: string; description: string; paths: Record<Lang, string> };
+}
+const { lang, missing = false, page } = Astro.props;
 const t = text[lang];
+const title = page ? `${page.title} | wa-export` : t.title;
+const description = page?.description ?? t.description;
+const paths = page?.paths ?? { en: home('en'), es: home('es') };
 const url = (path: string) => new URL(path, Astro.site).href;
 ---
 <!doctype html>
@@ -13,22 +21,22 @@ const url = (path: string) => new URL(path, Astro.site).href;
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{missing ? `${t.missing.title} | wa-export` : t.title}</title>
+    <title>{missing ? `${t.missing.title} | wa-export` : title}</title>
     {missing ? <meta name="robots" content="noindex" /> : <>
-      <meta name="description" content={t.description} />
-      <link rel="canonical" href={url(home(lang))} />
-      <link rel="alternate" hreflang="en" href={url('/')} />
-      <link rel="alternate" hreflang="es" href={url('/es/')} />
-      <link rel="alternate" hreflang="x-default" href={url('/')} />
+      <meta name="description" content={description} />
+      <link rel="canonical" href={url(paths[lang])} />
+      <link rel="alternate" hreflang="en" href={url(paths.en)} />
+      <link rel="alternate" hreflang="es" href={url(paths.es)} />
+      <link rel="alternate" hreflang="x-default" href={url(paths.en)} />
     </>}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#121418" media="(prefers-color-scheme: dark)" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="wa-export" />
-    <meta property="og:title" content={t.title} />
-    <meta property="og:description" content={t.description} />
-    <meta property="og:url" content={url(home(lang))} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={url(paths[lang])} />
     <meta property="og:locale" content={lang === 'en' ? 'en_US' : 'es_MX'} />
     <meta property="og:image" content={url(`/og-${lang}.png`)} />
     <meta property="og:image:width" content="1200" />

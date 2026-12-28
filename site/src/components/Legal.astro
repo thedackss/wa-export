@@ -1,0 +1,58 @@
+---
+import Base from '../layouts/Base.astro';
+import { legal, legalPath } from '../legal';
+import { home, links, text, type Lang } from '../text';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const l = legal[lang];
+const t = text[lang];
+const other: Lang = lang === 'en' ? 'es' : 'en';
+---
+<Base lang={lang} page={{ title: l.title, description: l.description, paths: legalPath }}>
+  <header>
+    <a class="brand" href={home(lang)}><img src="/favicon.svg" alt="" width="30" height="30" />wa-export</a>
+    <a href={legalPath[other]} lang={other} hreflang={other}>{t.switchTo}</a>
+  </header>
+  <main>
+    <h1>{l.title}</h1>
+    <p class="updated">{l.updated}</p>
+    <p class="short">{l.short}</p>
+    {l.sections.map((section) => (
+      <section id={section.id}>
+        <h2>{section.title}</h2>
+        {section.parts.map((part) => <>
+          <h3>{part.title}</h3>
+          {part.blocks.map((block) => typeof block === 'string'
+            ? <p>{block.split('`').map((bit, i) => i % 2 ? <code>{bit}</code> : bit)}</p>
+            : <dl>{block.map(([who, why]) => <div><dt>{who}</dt><dd>{why}</dd></div>)}</dl>)}
+        </>)}
+      </section>
+    ))}
+    <section>
+      <h2>{l.contact.title}</h2>
+      <p>{l.contact.before}<a href={l.contact.formUrl}>{l.contact.form}</a>{l.contact.middle}<a href={`${links.repo}/issues`}>{l.contact.issues}</a>{l.contact.after}</p>
+    </section>
+    <p class="back"><a href={home(lang)}>{l.back}</a></p>
+  </main>
+</Base>
+
+<style>
+  header, main { width: min(44rem, 100% - 2.5rem); margin-inline: auto; }
+  header { display: flex; justify-content: space-between; align-items: center; padding-block: 1.25rem; font: 500 .9375rem/1 var(--mono); color: var(--soft); }
+  .brand { display: inline-flex; align-items: center; gap: .625rem; font-weight: 700; color: var(--ink); text-decoration: none; }
+  main { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: clamp(1.375rem, 5vw, 3rem); margin-block: 1rem 4rem; }
+  h1 { font-size: clamp(2rem, 1.5rem + 2.4vw, 3rem); line-height: 1.08; letter-spacing: -.03em; font-weight: 750; }
+  .updated { margin-top: .75rem; font-size: .9375rem; color: var(--soft); }
+  .short { margin-top: 1.75rem; padding-left: 1.125rem; border-left: 4px solid var(--accent); font-size: 1.1875rem; line-height: 1.55; }
+  h2 { margin-top: 3rem; padding-top: 1.75rem; border-top: 1.5px solid var(--ink); font-size: 1.625rem; line-height: 1.2; letter-spacing: -.015em; font-weight: 700; }
+  h3 { margin-top: 1.75rem; font-size: 1.125rem; line-height: 1.4; font-weight: 650; }
+  section p { margin-top: .75rem; color: var(--soft); }
+  code { font: 400 .9375rem/1.4 var(--mono); font-variant-ligatures: none; color: var(--ink); white-space: nowrap; }
+  dl { margin-top: 1rem; border-top: 1px solid var(--line); }
+  dl div { padding-block: .75rem; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: .25rem 1.25rem; }
+  dt { font-weight: 600; }
+  dd { color: var(--soft); }
+  .back { margin-top: 3rem; font: 500 .9375rem/1.2 var(--mono); }
+  @media (max-width: 560px) { dl div { grid-template-columns: minmax(0, 1fr); } }
+</style>
