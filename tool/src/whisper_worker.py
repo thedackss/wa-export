@@ -20,17 +20,22 @@ def load(model, device):
     return loaded
 
 
-def graphics_card_works(model):
+def choose_device(model):
+    """The device, and why it is not the graphics card if there is one."""
     import ctranslate2
 
     if ctranslate2.get_cuda_device_count() == 0:
-        return False
+        return "cpu", None
     # In another process, because missing libraries can end it without an exception
     try:
         probe = [sys.executable, __file__, model, "--probe"]
-        return subprocess.run(probe, capture_output=True, timeout=180).returncode == 0
+        done = subprocess.run(probe, capture_output=True, timeout=180)
     except subprocess.TimeoutExpired:
-        return False
+        return "cpu", "it took too long"
+    if done.returncode == 0:
+        return "cuda", None
+    lines = done.stderr.decode(errors="replace").strip().splitlines()
+    return "cpu", lines[-1][:300] if lines else f"it ended with code {done.returncode}"
 
 
 def has_audio(path):
@@ -49,12 +54,12 @@ if "--probe" in sys.argv:
     load(model, "cuda")
     sys.exit(0)
 try:
-    device = "cuda" if graphics_card_works(model) else "cpu"
+    device, problem = choose_device(model)
     whisper = load(model, device)
 except Exception as error:
     answer(error=f"{type(error).__name__}: {error}")
     sys.exit(1)
-answer(device=device)
+answer(device=device, problem=problem)
 
 for line in sys.stdin:
     request = json.loads(line)

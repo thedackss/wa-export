@@ -20,7 +20,7 @@ const SCRIPT: &str = include_str!("whisper_worker.py");
 #[derive(Default)]
 pub struct Worker {
     running: Mutex<Option<Process>>,
-    device: StdMutex<Option<String>>,
+    device: StdMutex<Option<Device>>,
     python: Mutex<Option<PathBuf>>,
 }
 
@@ -32,9 +32,18 @@ struct Process {
     model: String,
 }
 
+/// What the speech model runs on.
+#[derive(Clone, Debug)]
+pub struct Device {
+    pub graphics_card: bool,
+    /// Why not on the graphics card, when there is one.
+    pub problem: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct Answer {
     device: Option<String>,
+    problem: Option<String>,
     text: Option<String>,
     language: Option<String>,
     error: Option<String>,
@@ -52,8 +61,9 @@ impl std::fmt::Debug for Worker {
 }
 
 impl Worker {
-    pub fn uses_graphics_card(&self) -> bool {
-        self.device.lock().unwrap().as_deref() == Some("cuda")
+    /// None until a file needs the speech model: most may have a transcript already.
+    pub fn device(&self) -> Option<Device> {
+        self.device.lock().unwrap().clone()
     }
 
     /// The Python that has the tool. Looking for it takes a second, so it is remembered.
@@ -79,7 +89,7 @@ impl Worker {
             Some(process) if process.model == cfg.local_model => process,
             _ => {
                 let (process, device) = Process::start(python, cfg).await?;
-                *self.device.lock().unwrap() = device;
+                *self.device.lock().unwrap() = Some(device);
                 process
             }
         };
@@ -98,11 +108,12 @@ impl Worker {
     pub async fn stop(&self) {
         self.running.lock().await.take();
         self.python.lock().await.take();
+        self.device.lock().unwrap().take();
     }
 }
 
 impl Process {
-    async fn start(python: &Path, cfg: &TranscribeConfig) -> Result<(Self, Option<String>)> {
+    async fn start(python: &Path, cfg: &TranscribeConfig) -> Result<(Self, Device)> {
         // As a file: it starts itself again to try the graphics card
         std::fs::create_dir_all(&cfg.tools_dir)?;
         let script = cfg.tools_dir.join("worker.py");
@@ -125,7 +136,10 @@ impl Process {
         let ready = process.answer().await?;
         match ready.error {
             Some(error) => Err(anyhow!("the speech model did not load: {error}")),
-            None => Ok((process, ready.device)),
+            None => {
+                let graphics_card = ready.device.as_deref() == Some("cuda");
+                Ok((process, Device { graphics_card, problem: ready.problem }))
+            }
         }
     }
 

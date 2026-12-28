@@ -249,10 +249,12 @@ async fn export(
             {
                 let worker = Arc::clone(&request.config.transcribe.worker);
                 move |done, total, _| {
-                    let label = match (worker.uses_graphics_card(), done) {
-                        (_, 0) => tr!("Starting to transcribe", "Empezando a transcribir"),
-                        (true, _) => tr!("Transcribing with your graphics card", "Transcribiendo con tu tarjeta gráfica"),
-                        (false, _) => tr!("Transcribing", "Transcribiendo"),
+                    let label = match worker.device() {
+                        None => tr!("Getting ready to transcribe", "Preparando la transcripción"),
+                        Some(device) if device.graphics_card => {
+                            tr!("Transcribing with your graphics card", "Transcribiendo con tu tarjeta gráfica")
+                        }
+                        Some(_) => tr!("Transcribing with the processor", "Transcribiendo con el procesador"),
                     };
                     on_transcript(JobEvent::Progress { label, done, total });
                 }
