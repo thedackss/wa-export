@@ -65,7 +65,7 @@ const en = {
   getTitle: 'Get wa-export',
   get: [
     ['Windows', 'Open the file, there is nothing to install. Make the window large so the QR code fits.', 'Or install or update it with one command in PowerShell. It also adds it to the Start menu:'],
-    ['Linux', 'For 64-bit computers. One command in a terminal installs or updates it, and then you open it by typing wa-export:', 'Or download the file and make it executable.'],
+    ['Linux', 'For 64-bit computers. One command in a terminal installs or updates it, and then you open it by typing wa-export.', 'Or [download the file] and make it executable.'],
   ],
   update: ['Already have it?', 'Close the app and run the same command to get the latest version. Your chats and your session stay as they are.'],
   guide: 'Full guide and other ways to install it',
@@ -138,7 +138,7 @@ const es: typeof en = {
   getTitle: 'Descarga wa-export',
   get: [
     ['Windows', 'Abre el archivo, no hay nada que instalar. Agranda la ventana para que quepa el código QR.', 'O instálala o actualízala con un comando en PowerShell. También la agrega al menú Inicio:'],
-    ['Linux', 'Para computadoras de 64 bits. Un comando en la terminal la instala o actualiza, y luego la abres escribiendo wa-export:', 'O descarga el archivo y dale permiso de ejecución.'],
+    ['Linux', 'Para computadoras de 64 bits. Un comando en la terminal la instala o actualiza, y luego la abres escribiendo wa-export.', 'O [descarga el archivo] y dale permiso de ejecución.'],
   ],
   update: ['¿Ya la tienes?', 'Cierra la app y usa el mismo comando para tener la última versión. Tus chats y tu sesión se quedan como están.'],
   guide: 'Guía completa y otras formas de instalarla',
